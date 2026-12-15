@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`HttpLogger` can log memory, CPU and threads.** With `ONLYLOGS_PROCESS_STATS=true` every process that logs writes
+  one `[process_stats]` line per minute with its memory, the memory of the container, CPU, live heap slots, GC runs
+  and threads, so these can be charted from the logs. `ONLYLOGS_PROCESS_STATS_INTERVAL` sets the seconds between two
+  lines. It is off by default.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,

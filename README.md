@@ -151,6 +151,29 @@ defaults.
 A wrong value (for example a negative number) is ignored with a warning and the default is used. A wrong
 `ONLYLOGS_DRAIN_URL` never stops your app from booting: it just logs locally.
 
+### Process stats
+
+Rails does not log how much memory or CPU a process uses. Set `ONLYLOGS_PROCESS_STATS=true` and `HttpLogger` writes
+one line per minute with the numbers of each process that logs:
+
+```text
+[process_stats] pid=12 rss_mb=239 container_mb=251 cpu_percent=3.2 heap_live_slots=412000 gc_count=85 threads=11
+```
+
+| Field             | What it is                                                            |
+|-------------------|-----------------------------------------------------------------------|
+| `pid`             | The process. A Puma master and each of its workers log their own line. |
+| `rss_mb`          | Memory of the process, in MB. Linux only.                             |
+| `container_mb`    | Memory of the whole container, in MB. Linux only.                     |
+| `cpu_percent`     | Share of one core used since the previous line.                       |
+| `heap_live_slots` | Live objects in the Ruby heap.                                        |
+| `gc_count`        | Garbage collection runs since the process started.                    |
+| `threads`         | Ruby threads.                                                         |
+
+The first line is written when the process logs for the first time. `ONLYLOGS_PROCESS_STATS_INTERVAL` changes the
+number of seconds between two lines (default `60`). On https://onlylogs.io, add one rule per field, for example
+`\[process_stats\] .*?rss_mb=(\d+)`, to chart it.
+
 ### What happens when the drain is down
 
 Your app must never become slow or crash because of logging. `HttpLogger` sends the lines from a background thread,
