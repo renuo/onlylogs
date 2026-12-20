@@ -38,8 +38,8 @@ module Onlylogs
       @thread = nil
     end
 
-    def line(previous_cpu = nil, cpu = cpu_sample)
-      "[process_stats] #{stats(previous_cpu, cpu).map { |name, value| "#{name}=#{value}" }.join(" ")}"
+    def lines(previous, current)
+      ["[process_stats] #{format(stats(previous, current))}"]
     end
 
     private
@@ -54,15 +54,19 @@ module Onlylogs
     end
 
     def run
-      previous_cpu = nil
+      previous = nil
       loop do
-        cpu = cpu_sample
-        @logger.info(line(previous_cpu, cpu))
-        previous_cpu = cpu
+        current = sample
+        lines(previous, current).each { |line| @logger.info(line) } if current
+        previous = current
         sleep @interval
       end
     rescue => e
-      Kernel.warn "Onlylogs::ProcessStats stopped: #{e.class}: #{e.message}"
+      Kernel.warn "#{self.class.name} stopped: #{e.class}: #{e.message}"
+    end
+
+    def format(stats)
+      stats.map { |name, value| "#{name}=#{value}" }.join(" ")
     end
 
     def stats(previous_cpu, cpu)
@@ -95,7 +99,7 @@ module Onlylogs
       nil
     end
 
-    def cpu_sample
+    def sample
       times = Process.times
       [times.utime + times.stime, Process.clock_gettime(Process::CLOCK_MONOTONIC)]
     end

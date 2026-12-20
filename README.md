@@ -174,6 +174,43 @@ The first line is written when the process logs for the first time. `ONLYLOGS_PR
 number of seconds between two lines (default `60`). On https://onlylogs.io, add one rule per field, for example
 `\[process_stats\] .*?rss_mb=(\d+)`, to chart it.
 
+### Host stats
+
+AppSignal and similar tools also chart the machine the app runs on. Set `ONLYLOGS_HOST_STATS=true` and `HttpLogger`
+writes these lines, at the same interval as the process stats (`ONLYLOGS_PROCESS_STATS_INTERVAL`, default `60`):
+
+```text
+[host_stats] load1=0.42 load5=0.31 load15=0.25 swap_used_mb=12 swap_free_mb=2035 disk_read_bytes_per_s=4096 disk_written_bytes_per_s=81920 net_rx_bytes_per_s=5321 net_tx_bytes_per_s=12873 net_rx_errors=0 net_tx_errors=0
+[disk_stats] mount=/ used_mb=18234 free_mb=21012 used_percent=47
+```
+
+| Field                      | What it is                                                                              |
+|----------------------------|-----------------------------------------------------------------------------------------|
+| `load1`, `load5`, `load15` | Load average over 1, 5 and 15 minutes. Linux only.                                      |
+| `swap_used_mb`             | Swap in use, in MB. Linux only.                                                         |
+| `swap_free_mb`             | Swap still free, in MB. Linux only.                                                     |
+| `disk_read_bytes_per_s`    | Bytes read from the disks per second since the previous line. Linux only.               |
+| `disk_written_bytes_per_s` | Bytes written to the disks per second since the previous line. Linux only.              |
+| `net_rx_bytes_per_s`       | Bytes received per second since the previous line, all interfaces but `lo`. Linux only. |
+| `net_tx_bytes_per_s`       | Bytes sent per second since the previous line. Linux only.                              |
+| `net_rx_errors`            | Receive errors since the previous line. Linux only.                                     |
+| `net_tx_errors`            | Send errors since the previous line. Linux only.                                        |
+| `mount`                    | A filesystem. There is one `[disk_stats]` line for each.                                |
+| `used_mb`, `free_mb`       | Space used and free on that filesystem, in MB.                                          |
+| `used_percent`             | Space used on that filesystem, as `df` shows it.                                        |
+
+The numbers are the same for every process on the machine, so only one process writes them: the one that holds a lock
+on a file in the tmp dir. When it stops, another one takes over. In Docker every container has its own tmp dir, so
+each container writes its own lines. Network numbers then are those of the container.
+
+By default the `[disk_stats]` lines are for `/` and the folder the app runs in. Set `ONLYLOGS_HOST_STATS_PATHS` to a
+list of paths separated by commas (for example `/,/var/lib/postgresql`) to choose others. Disk usage comes from
+`df -Pk`, so it works on macOS too. The first `[host_stats]` line has no rates, as there is no previous line yet.
+
+A full disk stops most apps, and they often cannot even log why. A rule like
+`\[disk_stats\] mount=/ .*?used_percent=(\d+)` gives you a chart to watch before that happens. These lines go through
+`HttpLogger` like any other line, so when the network is down they are lost too.
+
 ### What happens when the drain is down
 
 Your app must never become slow or crash because of logging. `HttpLogger` sends the lines from a background thread,

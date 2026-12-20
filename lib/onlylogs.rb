@@ -8,6 +8,7 @@ require "onlylogs/multi_device"
 require "onlylogs/socket_device"
 require "onlylogs/http_device"
 require "onlylogs/process_stats"
+require "onlylogs/host_stats"
 require "onlylogs/socket_logger"
 require "onlylogs/http_logger"
 
