@@ -27,6 +27,12 @@ module Onlylogs
       app.config.assets.precompile += %w[onlylogs_manifest]
     end
 
+    initializer "onlylogs.job_queue_time" do
+      next unless Onlylogs::JobQueueTime.enabled?
+
+      ActiveSupport.on_load(:active_job) { Onlylogs::JobQueueTime.subscribe }
+    end
+
     if defined?(Importmap)
       initializer "onlylogs.importmap", after: "importmap" do |app|
         Onlylogs.importmap.draw(root.join("config/importmap.rb"))
