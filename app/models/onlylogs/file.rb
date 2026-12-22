@@ -74,6 +74,10 @@ module Onlylogs
       true
     end
 
+    def page_before(offset) = ::File.open(path, "rb") { |io| LinePage.before(io, offset) }
+
+    def page_after(offset) = ::File.open(path, "rb") { |io| LinePage.after(io, offset) }
+
     # +timeout+ is in seconds and defaults to nil, meaning unbounded. See
     # Grep.grep.
     def grep(filter, regexp_mode: false, case_sensitive: true, start_position: 0, end_position: nil,
