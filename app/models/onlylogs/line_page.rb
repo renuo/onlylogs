@@ -66,7 +66,14 @@ module Onlylogs
 
     def long_line(from, to)
       text = read(from, [to - from, @max_bytes + 2].min).chomp
-      Line.new(offset: from, text: clean(text.byteslice(0, @max_bytes)), truncated: text.bytesize > @max_bytes)
+      truncated = text.bytesize > @max_bytes
+      text = text.byteslice(0, character_start(text, @max_bytes)) if truncated
+      Line.new(offset: from, text: clean(text), truncated: truncated)
+    end
+
+    def character_start(text, index)
+      3.times { index -= 1 if index > 0 && text.getbyte(index).between?(0x80, 0xBF) }
+      index
     end
 
     def clean(text) = text.force_encoding(Encoding::UTF_8).scrub
