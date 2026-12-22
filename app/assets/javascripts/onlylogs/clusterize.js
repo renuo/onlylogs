@@ -131,29 +131,35 @@
     self.prune = function(count) {
       if(count <= 0 || rows.length <= count) return;
       rows = rows.slice(count);
-      var scroll_top = self.scroll_elem.scrollTop;
+      keepInPlace(-count);
+    }
+    self.pruneBottom = function(count) {
+      if(count <= 0 || rows.length <= count) return;
+      rows = rows.slice(0, rows.length - count);
       self.insertToDOM(rows, cache);
-      self.scroll_elem.scrollTop = Math.max(0, scroll_top - (count * self.options.item_height));
     }
     self.getScrollProgress = function() {
       return this.options.scroll_top / (rows.length * this.options.item_height) * 100 || 0;
     }
 
-    var add = function(where, _new_rows) {
-      var new_rows = isArray(_new_rows)
-        ? _new_rows
-        : [];
-      if( ! new_rows.length) return;
-      rows = where == 'append'
-        ? rows.concat(new_rows)
-        : new_rows.concat(rows);
+    var keepInPlace = function(added) {
+      var content_style = self.content_elem.style;
+      content_style.minHeight = rows.length * self.options.item_height + 'px';
+      self.scroll_elem.scrollTop += added * self.options.item_height;
+      self.insertToDOM(rows, cache);
+      content_style.minHeight = '';
+      last_cluster = self.getClusterNum(rows);
+    }
+    self.append = function(new_rows) {
+      if( ! isArray(new_rows) || ! new_rows.length) return;
+      rows = rows.concat(new_rows);
       self.insertToDOM(rows, cache);
     }
-    self.append = function(rows) {
-      add('append', rows);
-    }
-    self.prepend = function(rows) {
-      add('prepend', rows);
+    self.prepend = function(new_rows) {
+      if( ! isArray(new_rows) || ! new_rows.length) return;
+      if( ! rows.length) return self.append(new_rows);
+      rows = new_rows.concat(rows);
+      keepInPlace(new_rows.length);
     }
   }
 
@@ -185,7 +191,7 @@
       var nodes = this.content_elem.children;
       if( ! nodes.length) return;
       var node = nodes[Math.floor(nodes.length / 2)];
-      opts.item_height = node.offsetHeight;
+      opts.item_height = node.getBoundingClientRect().height;
       // consider table's border-spacing
       if(opts.tag == 'tr' && getStyle('borderCollapse', this.content_elem) != 'collapse')
         opts.item_height += parseInt(getStyle('borderSpacing', this.content_elem), 10) || 0;
