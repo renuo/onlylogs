@@ -127,7 +127,7 @@ module Onlylogs
                 next
               end
 
-              lines_to_send << render_log_line(log_line)
+              lines_to_send << LogLineRenderer.render(log_line)
             end
 
             if lines_to_send.any?
@@ -194,7 +194,7 @@ module Onlylogs
             case_sensitive: case_sensitive) do |log_line, byte_offset|
             # Buffer previous line and skip it to avoid cut-off lines at boundaries
             if last_line
-              @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset,
+              @batch_sender.add_line(LogLineRenderer.render(last_line, byte_offset: last_byte_offset,
                 show_expand_button: show_expand_button))
               line_count += 1
             end
@@ -205,7 +205,7 @@ module Onlylogs
 
         # Send last line only if no end_position (avoid cut-off line at byte boundary)
         if last_line && !end_position
-          @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset, show_expand_button: filter.present?))
+          @batch_sender.add_line(LogLineRenderer.render(last_line, byte_offset: last_byte_offset, show_expand_button: filter.present?))
           line_count += 1
         end
 
@@ -285,16 +285,6 @@ module Onlylogs
       end
     rescue => e
       Rails.logger.error "Error reading byte range: #{e.message}"
-    end
-
-    def render_log_line(log_line, byte_offset: nil, show_expand_button: false)
-      parsed = FilePathParser.parse(AnsiColorParser.parse(ERB::Util.html_escape(log_line)))
-
-      {
-        content: parsed,
-        byte_offset: byte_offset,
-        show_expand_button: show_expand_button
-      }
     end
   end
 end

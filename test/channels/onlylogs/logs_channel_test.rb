@@ -132,26 +132,6 @@ module Onlylogs
       subscription.send(:cleanup_existing_operations)
     end
 
-    test "render_log_line includes byte_offset and expand button for static searches" do
-      subscribe
-      result = subscription.send(:render_log_line, "test log line", byte_offset: 1000, show_expand_button: true)
-
-      assert result.is_a?(Hash)
-      assert_equal 1000, result[:byte_offset]
-      assert_equal true, result[:show_expand_button]
-      assert result[:content].present?
-    end
-
-    test "render_log_line omits byte_offset and expand button for live mode" do
-      subscribe
-      result = subscription.send(:render_log_line, "test log line")
-
-      assert result.is_a?(Hash)
-      assert_nil result[:byte_offset]
-      assert_equal false, result[:show_expand_button]
-      assert result[:content].present?
-    end
-
     test "byte offsets in an unfiltered range read point at the true line starts" do
       lines = Array.new(12) { |i| "alpha-#{i}-#{"x" * (10 + i)}" }
       content = lines.map { |line| "#{line}\n" }.join
