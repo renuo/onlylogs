@@ -32,7 +32,7 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
       position_after_line_3 = "Line 0\nLine 1\nLine 2\nLine 3\n".bytesize
       test_file.go_to_position(position_after_line_3)
       assert_equal position_after_line_3, test_file.last_position
-      result = test_file.send(:read_new_lines)
+      result = test_file.send(:read_new_page).lines.map(&:text)
       expected = ["Line 4", "Line 5", "Line 6", "Line 7", "Line 8", "Line 9", "Line 10"]
       assert_equal expected, result
     ensure
@@ -40,13 +40,13 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
     end
   end
 
-  test "read_new_lines returns new lines when file has new content" do
+  test "read_new_page returns new lines when file has new content" do
     test_file_path = File.expand_path("../../fixtures/files/test_read_new_lines.txt", __dir__)
     File.write(test_file_path, "Line 0\nLine 1\nLine 2\n")
 
     begin
       test_file = Onlylogs::File.new(test_file_path, last_position: 0)
-      result = test_file.send(:read_new_lines)
+      result = test_file.send(:read_new_page).lines.map(&:text)
 
       expected = ["Line 0", "Line 1", "Line 2"]
       assert_equal expected, result
@@ -59,7 +59,7 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
         f.puts "Line 6"
       end
 
-      result = test_file.send(:read_new_lines)
+      result = test_file.send(:read_new_page).lines.map(&:text)
       expected = ["Line 3", "Line 4", "Line 5", "Line 6"]
       assert_equal expected, result
 
@@ -69,7 +69,7 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
         f.write "Incomplete"
       end
 
-      result = test_file.send(:read_new_lines)
+      result = test_file.send(:read_new_page).lines.map(&:text)
       expected = ["Line 7", "Line 8"]
       assert_equal expected, result
 
@@ -80,7 +80,7 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
       end
 
       # Should return the completed line plus the 2 new lines
-      result = test_file.send(:read_new_lines)
+      result = test_file.send(:read_new_page).lines.map(&:text)
       expected = ["Incomplete Line 9", "Line 10", "Line 11"]
       assert_equal expected, result
     ensure
@@ -94,7 +94,7 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
       File.rename(path, "#{path}.rotated")
       File.write(path, "Line 0 of the new file\n")
 
-      Timeout.timeout(3) { log_file.watch { |lines| flunk "yielded #{lines.inspect} from the new file" } }
+      Timeout.timeout(3) { log_file.watch { |page| flunk "yielded #{page.lines.inspect} from the new file" } }
       assert log_file.rotated?
     ensure
       File.delete("#{path}.rotated") if File.exist?("#{path}.rotated")
@@ -104,22 +104,58 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
   test "watch returns once the file is smaller than what was read" do
     with_temp_file("Line 0\nLine 1\n") do |path|
       log_file = Onlylogs::File.new(path, last_position: 0)
-      log_file.send(:read_new_lines)
+      log_file.send(:read_new_page)
       File.write(path, "")
 
-      Timeout.timeout(3) { log_file.watch { |lines| flunk "yielded #{lines.inspect} after truncation" } }
+      Timeout.timeout(3) { log_file.watch { |page| flunk "yielded #{page.lines.inspect} after truncation" } }
       assert log_file.rotated?
+    end
+  end
+
+  test "watch yields every line with its offset, a bounded page at a time" do
+    lines = Array.new(5_000) { |i| "Line #{i}" }
+    with_temp_file(lines.map { |line| "#{line}\n" }.join) do |path|
+      content = File.binread(path)
+      pages = []
+
+      Timeout.timeout(3) do
+        Onlylogs::File.new(path, last_position: 0).watch do |page|
+          pages << page
+          break if page.end_offset == content.bytesize
+        end
+      end
+
+      assert_operator pages.map { |page| page.lines.size }.max, :<=, Onlylogs::LinePage::MAX_LINES
+      watched = pages.flat_map(&:lines)
+      assert_equal lines, watched.map(&:text)
+      assert(watched.all? { |line| content.byteslice(line.offset, line.text.bytesize) == line.text })
+    end
+  end
+
+  test "watch waits for the rest of an incomplete line" do
+    with_temp_file("Line 0\nLine") do |path|
+      texts = []
+
+      Timeout.timeout(5) do
+        Onlylogs::File.new(path, last_position: 0).watch do |page|
+          texts << page.lines.map(&:text)
+          break if texts.size == 2
+          File.write(path, " 1\n", mode: "a")
+        end
+      end
+
+      assert_equal [["Line 0"], ["Line 1"]], texts
     end
   end
 
   test "a file that only grows is not rotated" do
     with_temp_file("Line 0\n") do |path|
       log_file = Onlylogs::File.new(path, last_position: 0)
-      log_file.send(:read_new_lines)
+      log_file.send(:read_new_page)
       File.write(path, "Line 1\n", mode: "a")
 
       assert_not log_file.rotated?
-      assert_equal ["Line 1"], log_file.send(:read_new_lines)
+      assert_equal ["Line 1"], log_file.send(:read_new_page).lines.map(&:text)
     end
   end
 

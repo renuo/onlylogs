@@ -39,12 +39,14 @@ module Onlylogs
         read_static(file_path, filter, regexp_mode, start_position, end_position, case_sensitive: case_sensitive)
       else
         # Follow the tail of the file indefinitely
-        start_log_watcher(file_path, filter, regexp_mode, case_sensitive: case_sensitive)
+        start_log_watcher(file_path, filter, regexp_mode, case_sensitive: case_sensitive,
+          resume_from: data["resume_from"]&.to_i, inode: data["inode"].presence)
       end
     end
 
     def stop_watcher
       cleanup_existing_operations
+      @last_initialize_params = nil
       transmit({action: "finish", content: "Search stopped."})
     end
 
@@ -97,7 +99,7 @@ module Onlylogs
     ROTATED_MESSAGE = 'The file was rotated. <button type="button" class="reload-button" ' \
       'data-action="click->log-streamer#reset">Reload</button>'
 
-    def start_log_watcher(file_path, filter = nil, regexp_mode = false, case_sensitive: true)
+    def start_log_watcher(file_path, filter = nil, regexp_mode = false, case_sensitive: true, resume_from: nil, inode: nil)
       return if @log_watcher_running
 
       @log_watcher_running = true
@@ -107,33 +109,44 @@ module Onlylogs
 
       transmit({action: "message", content: "Reading file. Please wait..."})
 
-      # Start from LIVE_TAIL_BYTES from the end, or from the beginning if file is smaller
-      starting_position = [::File.size(file_path) - LIVE_TAIL_BYTES, 0].max
+      starting_position = [resume_from || ::File.size(file_path) - LIVE_TAIL_BYTES, 0].max
       @log_file = Onlylogs::File.new(file_path, last_position: starting_position)
 
+      if @log_file.rotated? || (inode && inode.to_s != @log_file.inode.to_s)
+        transmit({action: "finish", content: ROTATED_MESSAGE})
+        @log_watcher_running = false
+        return
+      end
+
       transmit({action: "message", content: ""})
+      transmit({
+        action: "live_started",
+        inode: @log_file.inode.to_s,
+        start_offset: @log_file.page_after(starting_position).start_offset
+      })
 
       @log_watcher_thread = Thread.new do
         Rails.logger.silence(Logger::ERROR) do
-          @log_file.watch do |new_lines|
+          @log_file.watch do |page|
             break unless @log_watcher_running
 
             # Collect all filtered lines from this batch
             lines_to_send = []
 
-            new_lines.each do |log_line|
-              if @filter.present? && !Onlylogs::Grep.match_line?(log_line, @filter, regexp_mode: @regexp_mode,
+            page.lines.each do |line|
+              if @filter.present? && !Onlylogs::Grep.match_line?(line.text, @filter, regexp_mode: @regexp_mode,
                 case_sensitive: @case_sensitive)
                 next
               end
 
-              lines_to_send << LogLineRenderer.render(log_line)
+              lines_to_send << LogLineRenderer.render(line.text, byte_offset: line.offset)
             end
 
             if lines_to_send.any?
               transmit({
                 action: "append_logs",
-                lines: lines_to_send
+                lines: lines_to_send,
+                end_offset: page.end_offset
               })
             end
           end

@@ -132,6 +132,69 @@ module Onlylogs
       subscription.send(:cleanup_existing_operations)
     end
 
+    test "live lines carry their byte offsets and the end of the page" do
+      subscribe
+      perform :initialize_watcher, initialize_data(mode: "live")
+
+      sent = wait_for_transmission("append_logs")
+      assert_equal [[0, "line 1"], [7, "line 2"], [14, "line 3"]],
+        sent["lines"].map { |line| line.values_at("byte_offset", "content") }
+      assert_equal 21, sent["end_offset"]
+    ensure
+      subscription.send(:cleanup_existing_operations)
+    end
+
+    test "a live tail says which file it follows and from where" do
+      ::File.write(@temp_file.path, "#{"x" * 99}\n" * 200)
+      subscribe
+      perform :initialize_watcher, initialize_data(mode: "live")
+
+      started = wait_for_transmission("live_started")
+      assert_equal ::File.stat(@temp_file.path).ino.to_s, started["inode"]
+      assert_equal 20_000 - LogsChannel::LIVE_TAIL_BYTES, started["start_offset"]
+      assert_equal started["start_offset"], wait_for_transmission("append_logs").dig("lines", 0, "byte_offset")
+    ensure
+      subscription.send(:cleanup_existing_operations)
+    end
+
+    test "a live tail resumes at a given offset without losing or repeating lines" do
+      subscribe
+      perform :initialize_watcher, initialize_data(mode: "live", resume_from: 7, inode: ::File.stat(@temp_file.path).ino.to_s)
+      wait_for_transmission("append_logs")
+      ::File.write(@temp_file.path, "line 4\n", mode: "a")
+
+      wait_until { sent_contents.size >= 3 }
+      assert_equal ["line 2", "line 3", "line 4"], sent_contents
+      assert_equal 7, wait_for_transmission("live_started")["start_offset"]
+    ensure
+      subscription.send(:cleanup_existing_operations)
+    end
+
+    test "a live tail can be stopped and resumed at the same offset" do
+      subscribe
+      resume = initialize_data(mode: "live", resume_from: 14)
+
+      perform :initialize_watcher, resume
+      wait_until { sent_contents.size == 1 }
+      perform :stop_watcher
+      perform :initialize_watcher, resume
+
+      wait_until { sent_contents.size == 2 }
+      assert_equal ["line 3", "line 3"], sent_contents
+    ensure
+      subscription.send(:cleanup_existing_operations)
+    end
+
+    test "a live tail does not resume in another file or past its end" do
+      [{resume_from: 7, inode: "1"}, {resume_from: @file_size + 1}].each do |resume|
+        subscribe
+        perform :initialize_watcher, initialize_data(mode: "live", **resume)
+
+        assert_includes transmissions.last["content"], "rotated", resume.inspect
+        assert_empty sent_contents
+      end
+    end
+
     test "byte offsets in an unfiltered range read point at the true line starts" do
       lines = Array.new(12) { |i| "alpha-#{i}-#{"x" * (10 + i)}" }
       content = lines.map { |line| "#{line}\n" }.join
@@ -180,10 +243,14 @@ module Onlylogs
       singleton.define_method(:search_command, original)
     end
 
-    def wait_for_transmission(action, within: 3)
+    def wait_for_transmission(action)
+      wait_until { transmissions.find { |t| t["action"] == action } }
+    end
+
+    def wait_until(within: 3)
       deadline = Time.now + within
-      until (found = transmissions.find { |t| t["action"] == action })
-        flunk "no #{action} transmission within #{within}s: #{transmissions.inspect}" if Time.now > deadline
+      until (found = yield)
+        flunk "nothing within #{within}s: #{transmissions.inspect}" if Time.now > deadline
         sleep 0.05
       end
       found
