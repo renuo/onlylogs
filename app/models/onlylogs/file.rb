@@ -29,7 +29,6 @@ module Onlylogs
     # then returns, since the position no longer means anything on the file now there.
     def watch
       loop do
-        sleep 0.5
         return if @watch_stopped
 
         loop do
@@ -41,6 +40,8 @@ module Onlylogs
           yield page
           break if page.end_offset == page.file_size
         end
+
+        sleep 0.5
       end
     end
 
