@@ -7,8 +7,8 @@ module Onlylogs
     end
 
     def initialize_watcher(data)
-      # Prevent duplicate calls with identical parameters
-      if @last_initialize_params == data
+      # Prevent duplicate calls with identical parameters. Resuming is always meant.
+      if @last_initialize_params == data && data["resume_from"].nil?
         Rails.logger.info "Onlylogs: Ignoring duplicate initialize_watcher call"
         return
       end

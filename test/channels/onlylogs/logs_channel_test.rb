@@ -186,6 +186,20 @@ module Onlylogs
       subscription.send(:cleanup_existing_operations)
     end
 
+    test "a running live tail resumes at the same offset again" do
+      subscribe
+      resume = initialize_data(mode: "live", resume_from: 14)
+
+      2.times do |i|
+        perform :initialize_watcher, resume
+        wait_until { sent_contents.size == i + 1 }
+      end
+
+      assert_equal ["line 3", "line 3"], sent_contents
+    ensure
+      subscription.send(:cleanup_existing_operations)
+    end
+
     test "a live tail starts over at the end when too much was missed" do
       line = "#{"x" * 99}\n"
       size = LogsChannel::MAX_RESUME_BYTES + 200

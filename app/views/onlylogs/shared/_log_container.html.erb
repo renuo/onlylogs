@@ -30,6 +30,7 @@
      data-queries-endpoint-value="<%= onlylogs.queries_path %>"
      data-keyboard-shortcuts-modifier-value="<%= shortcut_modifier %>"
      data-log-streamer-file-path-value="<%= encrypted_log_file_path %>"
+     data-log-streamer-lines-url-value="<%= onlylogs.lines_path %>"
      <% if start_position.present? %>data-log-streamer-start-position-value="<%= start_position %>"<% end %>
      <% if end_position.present? %>data-log-streamer-end-position-value="<%= end_position %>"<% end %>
      data-log-streamer-filter-value="<%= filter %>"
@@ -47,7 +48,7 @@
                   log-streamer:context-line->queries#cleared"
      class="onlylogs-log-container" >
     <div data-log-streamer-target="logLines" data-text-selection-target="logLines" data-log-cursor-target="lines" data-match-highlight-target="lines"
-         data-action="keydown->log-cursor#navigate mousedown->log-cursor#pointAt focusin->log-cursor#activate"
+         data-action="keydown->log-cursor#navigate mousedown->log-cursor#pointAt focusin->log-cursor#activate scroll->log-streamer#trackScroll"
          id="scrollArea" class="onlylogs-log-lines clusterize-scroll">
       <div id="contentArea" class="clusterize-content">
       </div>

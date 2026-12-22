@@ -1,9 +1,16 @@
 import { Controller } from "@hotwired/stimulus";
 import { createConsumer } from "@rails/actioncable";
 
+const MAX_WINDOW_ROWS = 10_000;
+const MAX_WINDOW_BYTES = 4 * 1024 * 1024;
+const LOAD_AHEAD_SCREENS = 6;
+const END_CHECK_INTERVAL = 500;
+const RETRY_DELAY = 2_000;
+
 export default class LogStreamerController extends Controller {
   static values = {
     filePath: { type: String },
+    linesUrl: { type: String },
     autoScroll: { type: Boolean, default: true },
     filter: { type: String, default: '' },
     mode: { type: String, default: 'live' },
@@ -20,6 +27,25 @@ export default class LogStreamerController extends Controller {
 
   // When the current live query started, so "0 matches" can say since when.
   #liveFilterStartedAt = null;
+
+  // The part of the file that is loaded in an unfiltered live view:
+  // { start, end, floor, inode }. #offsets has the byte offset of every row.
+  #window = null;
+  #offsets = [];
+  // Scrolled back: live lines are not added, the window moves with the scrolling instead.
+  #detached = false;
+  #autoscrollPaused = false;
+  // Until live_started arrives, live lines still belong to the previous position.
+  #starting = false;
+  #returning = false;
+  // A view that was just opened starts at the end, with or without autoscroll.
+  #opening = false;
+  #liveFiltered = false;
+  #liveEnd = 0;
+  #request = null;
+  #waitUntil = 0;
+  #lastScrollTop = 0;
+  #scrollDirection = 'up';
 
   connect() {
     this.consumer = createConsumer();
@@ -52,6 +78,7 @@ export default class LogStreamerController extends Controller {
 
   disconnect() {
     this.stop();
+    this.#request?.abort();
 
     // Clear any pending reconnect timeout
     if (this.reconnectTimeout) {
@@ -97,15 +124,36 @@ export default class LogStreamerController extends Controller {
   }
 
   clear() {
+    this.#closeWindow();
     this.clusterize.clear();
+    this.#lastScrollTop = this.logLinesTarget.scrollTop;
     this.#updateResultsDisplay();
     this.dispatch("cleared");
   }
 
   toggleAutoScroll() {
     this.autoScrollValue = !this.autoScrollValue;
+    this.#autoscrollPaused = false;
     this.#updateUrlParam('autoscroll', this.autoScrollValue ? null : 'false');
+    if (this.autoScrollValue && this.#detached) return this.#returnToLive();
+
     this.scroll();
+  }
+
+  trackScroll() {
+    const lines = this.logLinesTarget;
+    const delta = lines.scrollTop - this.#lastScrollTop;
+    this.#lastScrollTop = lines.scrollTop;
+    if (!this.isLiveMode() || delta === 0) return;
+
+    this.#opening = false;
+    this.#scrollDirection = delta < 0 ? 'up' : 'down';
+    if (delta < 0 && this.#pixelsBelow() > 2) {
+      this.#pauseAutoscroll();
+      this.#returning = false;
+      this.#detach();
+    }
+    this.#loadAhead();
   }
 
   pauseForSelection() {
@@ -231,8 +279,9 @@ export default class LogStreamerController extends Controller {
   }
 
   scroll() {
-    if (this.autoScrollValue) {
+    if (this.autoScrollValue || this.#opening) {
       this.logLinesTarget.scrollTop = this.logLinesTarget.scrollHeight;
+      this.#lastScrollTop = this.logLinesTarget.scrollTop;
     }
   }
 
@@ -304,7 +353,9 @@ export default class LogStreamerController extends Controller {
   }
 
   clearLogs() {
+    const inode = this.#window?.inode;
     this.clear();
+    if (inode) this.#openWindow({ start: this.#liveEnd, floor: this.#liveEnd, inode });
     this.#hideMessage();
   }
 
@@ -498,7 +549,9 @@ export default class LogStreamerController extends Controller {
       received: (data) => {
         if (data.action === 'append_logs') {
           this.isSearchFinished = this.isLiveMode();
-          this.#handleLogLines(data.lines);
+          this.#handleLogLines(data);
+        } else if (data.action === 'live_started') {
+          this.#handleLiveStarted(data);
         } else if (data.action === 'message') {
           this.#handleMessage(data.content);
         } else if (data.action === 'finish') {
@@ -568,6 +621,13 @@ export default class LogStreamerController extends Controller {
       data.end_position = this.endPositionValue;
     }
 
+    this.#starting = this.isLiveMode();
+    this.#liveFiltered = data.filter.trim() !== '';
+    if (this.#window) {
+      data.resume_from = this.#window.end;
+      data.inode = this.#window.inode;
+    }
+
     this.subscription.perform('initialize_watcher', data);
 
     this.updateStopButtonVisibility();
@@ -582,13 +642,226 @@ export default class LogStreamerController extends Controller {
     this.#setConnectionState('rejected');
   }
 
-  #handleLogLines(lines) {
+  #handleLiveStarted({ start_offset, inode, resumed }) {
+    this.#starting = false;
+    if (this.#liveFiltered || !this.linesUrlValue) return;
+    if (this.#detached && !this.#returning) return;
+
+    this.#returning = false;
+    if (resumed) {
+      this.#detached = false;
+      this.scroll();
+      this.#updateResultsDisplay();
+      return;
+    }
+
+    this.clear();
+    this.#openWindow({ start: start_offset, inode });
+    this.#loadAhead();
+  }
+
+  #returnToLive() {
+    if (!this.subscription) return;
+
+    this.#request?.abort();
+    this.#request = null;
+    this.#returning = true;
+    this.#handleConnected();
+  }
+
+  #openWindow({ start, inode, floor = 0 }) {
+    this.#window = { start, end: start, floor, inode };
+    this.#liveEnd = start;
+    this.#opening = true;
+    this.#scrollDirection = 'up';
+  }
+
+  #closeWindow() {
+    this.#request?.abort();
+    this.#request = null;
+    this.#waitUntil = 0;
+    this.#window = null;
+    this.#opening = false;
+    this.#offsets = [];
+    this.#detached = false;
+    this.#returning = false;
+
+    if (this.#autoscrollPaused) {
+      this.#autoscrollPaused = false;
+      this.autoScrollValue = this.autoscrollTarget.checked = true;
+    }
+  }
+
+  #pauseAutoscroll() {
+    if (!this.autoScrollValue) return;
+
+    this.#autoscrollPaused = true;
+    this.autoScrollValue = this.autoscrollTarget.checked = false;
+  }
+
+  #detach() {
+    if (!this.#window || this.#detached) return;
+
+    this.#detached = true;
+    this.#updateResultsDisplay();
+  }
+
+  #followLive(lines, endOffset) {
+    this.trackScroll();
+    this.#liveEnd = endOffset;
+    // Without autoscroll the lines on the screen are being read, so nothing may push them out.
+    if (!this.autoScrollValue && this.#isWindowFull()) this.#detach();
+    if (this.#detached) return;
+
+    this.#addBelow(lines, endOffset);
+    this.scroll();
+    this.#opening = false;
+    if (this.autoScrollValue) this.#dropAbove(this.#offsets.length - this.#rowsIn(2));
+    this.#fill();
+  }
+
+  #addBelow(lines, endOffset) {
+    this.#offsets = this.#offsets.concat(lines.map(line => line.byte_offset));
+    this.#window.end = endOffset;
+    this.clusterize.append(lines.map(line => this.#renderLogLineHtml(line)));
+  }
+
+  #addAbove(lines, startOffset) {
+    this.#offsets = lines.map(line => line.byte_offset).concat(this.#offsets);
+    this.#window.start = startOffset;
+    this.clusterize.prepend(lines.map(line => this.#renderLogLineHtml(line)));
+    this.#lastScrollTop = this.logLinesTarget.scrollTop;
+  }
+
+  #dropAbove(limit) {
+    const { end } = this.#window;
+    let count = Math.max(0, this.#offsets.length - MAX_WINDOW_ROWS);
+    while (count < this.#offsets.length - 1 && end - this.#offsets[count] > MAX_WINDOW_BYTES) count++;
+    count = Math.min(count, limit);
+    if (count <= 0) return;
+
+    this.#offsets = this.#offsets.slice(count);
+    this.#window.start = this.#offsets[0];
+    this.clusterize.prune(count);
+    this.#lastScrollTop = this.logLinesTarget.scrollTop;
+  }
+
+  #dropBelow(limit) {
+    const { start } = this.#window;
+    let kept = Math.min(this.#offsets.length, MAX_WINDOW_ROWS);
+    while (kept > 1 && (this.#offsets[kept] ?? this.#window.end) - start > MAX_WINDOW_BYTES) kept--;
+    const count = Math.min(this.#offsets.length - kept, limit);
+    if (count <= 0) return;
+
+    this.#window.end = this.#offsets[this.#offsets.length - count];
+    this.#offsets = this.#offsets.slice(0, -count);
+    this.clusterize.pruneBottom(count);
+    this.#lastScrollTop = this.logLinesTarget.scrollTop;
+    this.#detach();
+  }
+
+  #isWindowFull() {
+    return this.#offsets.length >= MAX_WINDOW_ROWS || this.#window.end - this.#window.start >= MAX_WINDOW_BYTES;
+  }
+
+  #pixelsBelow() {
+    const lines = this.logLinesTarget;
+    return lines.scrollHeight - lines.clientHeight - lines.scrollTop;
+  }
+
+  #rowsIn(screens) {
+    return Math.ceil(screens * this.logLinesTarget.clientHeight / this.clusterize.options.item_height);
+  }
+
+  // Rows that are at least a screen away from the visible ones.
+  #rowsFarFromView(pixels) {
+    return Math.max(0, Math.floor((pixels - this.logLinesTarget.clientHeight) / this.clusterize.options.item_height));
+  }
+
+  // A few huge lines can reach the limit without giving anything to scroll.
+  #fill() {
+    const { scrollHeight, clientHeight } = this.logLinesTarget;
+    if (!this.#isWindowFull() || scrollHeight < 1.5 * clientHeight) this.#loadAhead();
+  }
+
+  #loadAhead() {
+    if (!this.#window || this.#starting || this.#request || Date.now() < this.#waitUntil) return;
+
+    const { start, floor } = this.#window;
+    const distance = LOAD_AHEAD_SCREENS * this.logLinesTarget.clientHeight;
+
+    if (this.#scrollDirection === 'up') {
+      if (start > floor && this.logLinesTarget.scrollTop < distance) this.#loadPage('before', start);
+    } else if (this.#detached && this.#pixelsBelow() < distance) {
+      this.#loadPage('after', this.#window.end);
+    }
+  }
+
+  async #loadPage(direction, offset) {
+    const request = this.#request = new AbortController();
+    const params = new URLSearchParams({
+      log_file_path: this.filePathValue, inode: this.#window.inode, [direction]: offset
+    });
+
+    try {
+      const response = await fetch(`${this.linesUrlValue}?${params}`, {
+        headers: { Accept: 'application/json' }, signal: request.signal
+      });
+      // The watcher reports the rotation; these offsets mean nothing in the new file.
+      const rotated = response.status === 409;
+      if (!response.ok && !rotated) throw new Error(`HTTP ${response.status}`);
+      const page = await response.json();
+      if (request !== this.#request) return;
+
+      this.trackScroll();
+      this.#request = null;
+      if (rotated) {
+        this.#waitUntil = Infinity;
+        return;
+      }
+
+      this.#showPage(direction, page);
+    } catch (error) {
+      if (request !== this.#request) return;
+
+      this.#request = null;
+      this.#waitUntil = Date.now() + RETRY_DELAY;
+      console.error('Onlylogs: could not load more lines:', error);
+    }
+  }
+
+  #showPage(direction, page) {
+    if (direction === 'before') {
+      this.#addAbove(page.lines, page.start_offset);
+      this.#dropBelow(this.#rowsFarFromView(this.#pixelsBelow()));
+      this.scroll();
+    } else {
+      this.#addBelow(page.lines, page.end_offset);
+      this.#dropAbove(this.#rowsFarFromView(this.logLinesTarget.scrollTop));
+      if (page.end_offset >= page.file_size || page.lines.length === 0) {
+        this.#waitUntil = Date.now() + END_CHECK_INTERVAL;
+      }
+    }
+
+    this.#updateResultsDisplay();
+    this.#fill();
+  }
+
+  #handleLogLines({ lines, end_offset }) {
     const MAX_ROWS_LIVE_MODE = 150_000;
     const BATCH_REMOVE_SIZE = 50_000;
 
     try {
       // Append new lines to clusterize
       if (!lines || lines.length === 0) return;
+
+      if (this.isLiveMode() && this.#starting) return;
+
+      if (this.#window) {
+        this.#followLive(lines, end_offset);
+        this.#updateResultsDisplay();
+        return;
+      }
 
       // Render JSON log lines into HTML strings
       const renderedLines = lines.map(line => this.#renderLogLineHtml(line));
@@ -689,6 +962,8 @@ export default class LogStreamerController extends Controller {
     if (hasFilter) {
       results.classList.add('results-text--watching');
       results.textContent = `⏳ watching · ${count} new since ${this.#liveFilterSinceLabel()}`;
+    } else if (this.#detached) {
+      results.textContent = `${count} lines loaded · live paused`;
     } else {
       results.classList.add('results-text--live');
       results.textContent = `${count} lines · live`;
