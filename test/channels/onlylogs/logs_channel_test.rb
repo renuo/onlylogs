@@ -165,7 +165,8 @@ module Onlylogs
 
       wait_until { sent_contents.size >= 3 }
       assert_equal ["line 2", "line 3", "line 4"], sent_contents
-      assert_equal 7, wait_for_transmission("live_started")["start_offset"]
+      started = wait_for_transmission("live_started")
+      assert_equal [7, true], started.values_at("start_offset", "resumed")
     ensure
       subscription.send(:cleanup_existing_operations)
     end
@@ -183,6 +184,23 @@ module Onlylogs
       assert_equal ["line 3", "line 3"], sent_contents
     ensure
       subscription.send(:cleanup_existing_operations)
+    end
+
+    test "a live tail starts over at the end when too much was missed" do
+      line = "#{"x" * 99}\n"
+      size = LogsChannel::MAX_RESUME_BYTES + 200
+      ::File.write(@temp_file.path, line * (size / line.bytesize) + "#{"y" * (size % line.bytesize - 1)}\n")
+
+      {200 => [200, true], 100 => [size - LogsChannel::LIVE_TAIL_BYTES, false]}.each do |resume_from, (start, resumed)|
+        subscribe
+        perform :initialize_watcher, initialize_data(mode: "live", resume_from: resume_from)
+
+        started = transmissions.reverse.find { |t| t["action"] == "live_started" }
+        assert_equal resumed, started["resumed"], "from #{resume_from}"
+        assert_equal start / line.bytesize * line.bytesize, started["start_offset"], "from #{resume_from}"
+      ensure
+        subscription.send(:cleanup_existing_operations)
+      end
     end
 
     test "a live tail does not resume in another file or past its end" do

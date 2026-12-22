@@ -95,6 +95,8 @@ module Onlylogs
     # an explicit cursor (matches the default whole-file live-mode page load).
     LIVE_TAIL_BYTES = 10_000
 
+    MAX_RESUME_BYTES = 1024 * 1024
+
     # The button re-runs the viewer's own reset, which reopens the file at its current tail.
     ROTATED_MESSAGE = 'The file was rotated. <button type="button" class="reload-button" ' \
       'data-action="click->log-streamer#reset">Reload</button>'
@@ -109,8 +111,7 @@ module Onlylogs
 
       transmit({action: "message", content: "Reading file. Please wait..."})
 
-      starting_position = [resume_from || ::File.size(file_path) - LIVE_TAIL_BYTES, 0].max
-      @log_file = Onlylogs::File.new(file_path, last_position: starting_position)
+      @log_file = Onlylogs::File.new(file_path, last_position: [resume_from.to_i, 0].max)
 
       if @log_file.rotated? || (inode && inode.to_s != @log_file.inode.to_s)
         transmit({action: "finish", content: ROTATED_MESSAGE})
@@ -118,11 +119,16 @@ module Onlylogs
         return
       end
 
+      file_size = @log_file.size
+      resumed = !resume_from.nil? && file_size - @log_file.last_position <= MAX_RESUME_BYTES
+      @log_file.go_to_position([file_size - LIVE_TAIL_BYTES, 0].max) unless resumed
+
       transmit({action: "message", content: ""})
       transmit({
         action: "live_started",
         inode: @log_file.inode.to_s,
-        start_offset: @log_file.page_after(starting_position).start_offset
+        start_offset: @log_file.page_after(@log_file.last_position).start_offset,
+        resumed: resumed
       })
 
       @log_watcher_thread = Thread.new do
