@@ -58,17 +58,18 @@ module Onlylogs
 
     def split(buffer, offset)
       buffer.each_line("\n").map do |raw|
-        line = Line.new(offset: offset, text: clean(raw), truncated: false)
+        line = Line.new(offset: offset, text: clean(raw.chomp), truncated: false)
         offset += raw.bytesize
         line
       end
     end
 
     def long_line(from, to)
-      Line.new(offset: from, text: clean(read(from, [to - from, @max_bytes].min)), truncated: to - from > @max_bytes)
+      text = read(from, [to - from, @max_bytes + 2].min).chomp
+      Line.new(offset: from, text: clean(text.byteslice(0, @max_bytes)), truncated: text.bytesize > @max_bytes)
     end
 
-    def clean(raw) = raw.chomp.force_encoding(Encoding::UTF_8).scrub
+    def clean(text) = text.force_encoding(Encoding::UTF_8).scrub
 
     def line_start(offset)
       while offset > 0

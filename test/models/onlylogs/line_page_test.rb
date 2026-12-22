@@ -72,6 +72,23 @@ class Onlylogs::LinePageTest < ActiveSupport::TestCase
     assert_equal ["two"], texts(after(content, 105, **limits))
   end
 
+  test "a line is truncated only when some of its text is missing" do
+    {
+      "x" * 9 => false, "x" * 10 => false, "x" * 11 => true, "x" * 12 => true, "#{"x" * 10}\r" => true
+    }.each do |text, truncated|
+      ["\n", "\r\n"].each do |line_ending|
+        next if text.end_with?("\r") && line_ending == "\n"
+
+        content = "one\n#{text}#{line_ending}"
+
+        [after(content, 4, max_bytes: 10), before(content, content.bytesize, max_bytes: 10)].each do |page|
+          line = page.lines.last
+          assert_equal [text.byteslice(0, 10), truncated], [line.text, line.truncated], (text + line_ending).inspect
+        end
+      end
+    end
+  end
+
   test "adjacent pages have no gaps or overlaps in either direction" do
     random = Random.new(42)
     alphabet = ["a", "ü", "日", "\xFF".b, "\r", " "].map(&:b)
