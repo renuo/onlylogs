@@ -46,6 +46,7 @@ export default class LogStreamerController extends Controller {
   #waitUntil = 0;
   #lastScrollTop = 0;
   #scrollDirection = 'up';
+  #pendingShift = null;
 
   connect() {
     this.consumer = createConsumer();
@@ -729,7 +730,7 @@ export default class LogStreamerController extends Controller {
   #addAbove(lines, startOffset) {
     this.#offsets = lines.map(line => line.byte_offset).concat(this.#offsets);
     this.#window.start = startOffset;
-    this.clusterize.prepend(lines.map(line => this.#renderLogLineHtml(line)));
+    this.#shiftRows(lines.length, () => this.clusterize.prepend(lines.map(line => this.#renderLogLineHtml(line))));
     this.#lastScrollTop = this.logLinesTarget.scrollTop;
   }
 
@@ -742,7 +743,7 @@ export default class LogStreamerController extends Controller {
 
     this.#offsets = this.#offsets.slice(count);
     this.#window.start = this.#offsets[0];
-    this.clusterize.prune(count);
+    this.#shiftRows(-count, () => this.clusterize.prune(count));
     this.#lastScrollTop = this.logLinesTarget.scrollTop;
   }
 
@@ -755,9 +756,23 @@ export default class LogStreamerController extends Controller {
 
     this.#window.end = this.#offsets[this.#offsets.length - count];
     this.#offsets = this.#offsets.slice(0, -count);
-    this.clusterize.pruneBottom(count);
+    this.#shiftRows(0, () => this.clusterize.pruneBottom(count));
     this.#lastScrollTop = this.logLinesTarget.scrollTop;
     this.#detach();
+  }
+
+  #shiftRows(count, change) {
+    this.#pendingShift = count;
+    change();
+    this.#announceShift();
+  }
+
+  #announceShift() {
+    if (this.#pendingShift === null) return;
+
+    const count = this.#pendingShift;
+    this.#pendingShift = null;
+    this.dispatch("shifted", { detail: { count, pixels: count * this.clusterize.options.item_height } });
   }
 
   #isWindowFull() {
@@ -869,7 +884,7 @@ export default class LogStreamerController extends Controller {
 
       // In live mode, prune old rows if we exceed the maximum
       if (this.isLiveMode() && this.clusterize.getRowsAmount() > MAX_ROWS_LIVE_MODE) {
-        this.clusterize.prune(BATCH_REMOVE_SIZE);
+        this.#shiftRows(-BATCH_REMOVE_SIZE, () => this.clusterize.prune(BATCH_REMOVE_SIZE));
       }
 
       // Highlight context line around byte offset if present
@@ -1021,6 +1036,7 @@ export default class LogStreamerController extends Controller {
       callbacks: {
         clusterWillChange: () => {
           this.dispatch("rendering", { detail: { start: this.clusterize?.getRenderedStart() ?? 0 } });
+          this.#announceShift();
         },
         clusterChanged: () => {
           this.dispatch("rendered", { detail: { start: this.clusterize?.getRenderedStart() ?? 0 } });

@@ -36,6 +36,13 @@ export default class LogCursorController extends Controller {
     this.#paint()
   }
 
+  shift({ detail: { count } }) {
+    if (this.index === null) return
+
+    this.index += count
+    if (this.index < 0 || this.index >= this.#rowsAmount) this.reset()
+  }
+
   placeAt({ detail: { row } }) {
     const index = this.#indexOf(row)
     if (index === null) return

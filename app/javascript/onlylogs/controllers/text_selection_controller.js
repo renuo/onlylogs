@@ -128,6 +128,14 @@ export default class TextSelectionController extends Controller {
     this.placeButton()
   }
 
+  shift({ detail: { count, pixels } }) {
+    if (this.saved) {
+      this.saved.anchor.row += count
+      this.saved.focus.row += count
+    }
+    if (this.buttonPosition) this.buttonPosition.scrollTop += pixels
+  }
+
   forgetSelection() {
     this.saved = null
     this.hideButton()

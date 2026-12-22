@@ -43,6 +43,7 @@
      data-action="text-selection:start->log-streamer#pauseForSelection text-selection:search->log-streamer#switchToSearch
                   log-streamer:cleared->log-cursor#reset log-streamer:cleared->text-selection#forgetSelection log-streamer:context-line->log-cursor#placeAt
                   log-streamer:rendering->text-selection#saveSelection log-streamer:rendered->text-selection#restoreSelection
+                  log-streamer:shifted->text-selection#shift log-streamer:shifted->log-cursor#shift
                   log-cursor:move->log-streamer#pauseForSelection log-cursor:select->text-selection#showForSelection
                   log-cursor:search->text-selection#searchSelectedText keyboard-shortcuts:lines->log-cursor#focus
                   log-streamer:context-line->queries#cleared"
