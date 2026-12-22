@@ -142,24 +142,31 @@
       return this.options.scroll_top / (rows.length * this.options.item_height) * 100 || 0;
     }
 
-    var keepInPlace = function(added) {
-      var content_style = self.content_elem.style;
+    const keepInPlace = function(added) {
+      const content_style = self.content_elem.style;
       content_style.minHeight = rows.length * self.options.item_height + 'px';
       self.scroll_elem.scrollTop += added * self.options.item_height;
       self.insertToDOM(rows, cache);
       content_style.minHeight = '';
       last_cluster = self.getClusterNum(rows);
     }
-    self.append = function(new_rows) {
-      if( ! isArray(new_rows) || ! new_rows.length) return;
-      rows = rows.concat(new_rows);
-      self.insertToDOM(rows, cache);
+    var add = function(where, _new_rows) {
+      var new_rows = isArray(_new_rows)
+        ? _new_rows
+        : [];
+      if( ! new_rows.length) return;
+      const keep_in_place = where == 'prepend' && rows.length;
+      rows = where == 'append'
+        ? rows.concat(new_rows)
+        : new_rows.concat(rows);
+      if(keep_in_place) keepInPlace(new_rows.length);
+      else self.insertToDOM(rows, cache);
     }
-    self.prepend = function(new_rows) {
-      if( ! isArray(new_rows) || ! new_rows.length) return;
-      if( ! rows.length) return self.append(new_rows);
-      rows = new_rows.concat(rows);
-      keepInPlace(new_rows.length);
+    self.append = function(rows) {
+      add('append', rows);
+    }
+    self.prepend = function(rows) {
+      add('prepend', rows);
     }
   }
 

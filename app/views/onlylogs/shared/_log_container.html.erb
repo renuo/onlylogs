@@ -44,7 +44,7 @@
                   log-streamer:cleared->log-cursor#reset log-streamer:cleared->text-selection#forgetSelection log-streamer:context-line->log-cursor#placeAt
                   log-streamer:rendering->text-selection#saveSelection log-streamer:rendered->text-selection#restoreSelection
                   log-streamer:shifted->text-selection#shift log-streamer:shifted->log-cursor#shift
-                  log-cursor:jump-start->log-streamer#jumpToStart log-cursor:jump-end->log-streamer#jumpToEnd log-streamer:jumped->log-cursor#moveToFirst
+                  log-cursor:jump-start->log-streamer#jumpToStart log-cursor:jump-end->log-streamer#jumpToEnd log-streamer:jumped->log-cursor#placeAt
                   log-cursor:move->log-streamer#pauseForSelection log-cursor:select->text-selection#showForSelection
                   log-cursor:search->text-selection#searchSelectedText keyboard-shortcuts:lines->log-cursor#focus
                   log-streamer:context-line->queries#cleared"

@@ -28,20 +28,10 @@ module Onlylogs
     # Yields new lines as LinePages until the file is rotated away from under its name;
     # then returns, since the position no longer means anything on the file now there.
     def watch
-      loop do
-        return if @watch_stopped
-
-        loop do
-          return if rotated?
-
-          page = read_new_page
-          break unless page
-
-          yield page
-          break if page.end_offset == page.file_size
-        end
-
-        sleep 0.5
+      until @watch_stopped || rotated?
+        page = read_new_page
+        yield page if page
+        sleep 0.5 unless page && page.end_offset < page.file_size
       end
     end
 

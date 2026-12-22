@@ -81,11 +81,6 @@ export default class LogCursorController extends Controller {
     }
   }
 
-  moveToFirst() {
-    this.index = 0
-    this.#paint()
-  }
-
   #jump(end) {
     const jumped = this.dispatch(`jump-${end}`).defaultPrevented
     if (jumped) {
