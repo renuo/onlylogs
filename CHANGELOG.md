@@ -1,5 +1,19 @@
 # Changelog
 
+
+
+- **Live mode scrolls through the whole file.** It only showed the last 10 KB and what was written since. Scrolling up
+  now loads older lines and scrolling down loads newer ones, from a new `lines` endpoint that checks
+  `authorize_log_file` like the saved queries do. The browser keeps about 10,000 lines or 4 MB at a time. With a query,
+  live mode still only follows new lines, and offers to search the whole file when you scroll to the top.
+- **Scrolling up pauses live mode instead of fighting autoscroll.** A button leads back and says when there are new
+  lines. Scrolling to the end resumes following too, unless you switched autoscroll off.
+- **`Home` and `End` jump to the start of the file and back to following** in live mode, and so do `g` and `G`.
+- **A lost connection no longer repeats or skips lines.** Without a query, live mode resumes where it stopped, or
+  starts over at the end when more than 1 MB was missed.
+- **Live mode shows the first lines right away** instead of after half a second. A line longer than 256 KB is cut off
+  there.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
