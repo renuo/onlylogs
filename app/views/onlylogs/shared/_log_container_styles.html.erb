@@ -160,6 +160,34 @@
             }
         }
 
+        .onlylogs-return-to-live {
+            /* Absolute inside the log pane's grid cell, so it never covers the toolbar. */
+            position: absolute;
+            grid-area: 1 / 1 / 2 / 2;
+            bottom: 1rem;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            padding: 0.35rem 0.85rem;
+            border: 1px solid var(--ol-accent-border);
+            border-radius: 999px;
+            background-color: var(--ol-accent-soft);
+            color: var(--ol-accent-ink);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            font-family: var(--ol-sans);
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+
+            &:hover {
+              border-color: var(--ol-accent);
+            }
+
+            &[hidden] {
+              display: none;
+            }
+        }
+
         .hidden-button {
           display: none;
         }

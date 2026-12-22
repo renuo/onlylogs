@@ -23,7 +23,7 @@ export default class LogStreamerController extends Controller {
     endPosition: { type: Number, default: 0 }
   };
 
-  static targets = ["logLines", "filterInput", "results", "liveButton", "searchButton", "message", "regexpMode", "caseInsensitive", "websocketStatus", "stopButton", "clearButton", "autoscroll", "rangeSliderContainer", "startSlider", "endSlider", "searchPlaceholder"];
+  static targets = ["logLines", "filterInput", "results", "liveButton", "searchButton", "message", "regexpMode", "caseInsensitive", "websocketStatus", "stopButton", "clearButton", "autoscroll", "rangeSliderContainer", "startSlider", "endSlider", "searchPlaceholder", "returnButton"];
 
   // When the current live query started, so "0 matches" can say since when.
   #liveFilterStartedAt = null;
@@ -34,7 +34,11 @@ export default class LogStreamerController extends Controller {
   #offsets = [];
   // Scrolled back: live lines are not added, the window moves with the scrolling instead.
   #detached = false;
+  // Autoscroll went off by scrolling up, and comes back at the end.
   #autoscrollPaused = false;
+  // False once the user has switched autoscroll off: reaching the end leaves it off then.
+  #followAtEnd = true;
+  #newLines = false;
   // Until live_started arrives, live lines still belong to the previous position.
   #starting = false;
   #returning = false;
@@ -135,10 +139,23 @@ export default class LogStreamerController extends Controller {
   toggleAutoScroll() {
     this.autoScrollValue = !this.autoScrollValue;
     this.#autoscrollPaused = false;
+    this.#followAtEnd = this.autoScrollValue;
     this.#updateUrlParam('autoscroll', this.autoScrollValue ? null : 'false');
     if (this.autoScrollValue && this.#detached) return this.#returnToLive();
 
     this.scroll();
+    this.#syncReturnButton();
+  }
+
+  goToLive() {
+    this.#autoscrollPaused = false;
+    this.#followAtEnd = true;
+    this.autoScrollValue = this.autoscrollTarget.checked = true;
+    if (new URLSearchParams(window.location.search).has('autoscroll')) this.#updateUrlParam('autoscroll', null);
+    if (this.#detached) return this.#returnToLive();
+
+    this.scroll();
+    this.#syncReturnButton();
   }
 
   trackScroll() {
@@ -153,8 +170,25 @@ export default class LogStreamerController extends Controller {
       this.#pauseAutoscroll();
       this.#returning = false;
       this.#detach();
+      this.#syncReturnButton();
+    } else if (delta > 0 && this.#pixelsBelow() <= 2) {
+      this.#reachEnd();
     }
     this.#loadAhead();
+  }
+
+  #reachEnd() {
+    if (!this.#followAtEnd || this.#returning) return;
+
+    const shownAll = !this.#detached || this.#window.end >= this.#liveEnd;
+    if (shownAll && (this.#detached || this.#autoscrollPaused)) this.goToLive();
+  }
+
+  #syncReturnButton() {
+    if (!this.hasReturnButtonTarget) return;
+
+    this.returnButtonTarget.hidden = !this.isLiveMode() || !(this.#detached || this.#autoscrollPaused);
+    this.returnButtonTarget.textContent = this.#newLines ? 'New lines ↓' : 'Back to live ↓';
   }
 
   pauseForSelection() {
@@ -501,6 +535,8 @@ export default class LogStreamerController extends Controller {
       this.autoscrollTarget.checked = true;
     }
 
+    this.#followAtEnd = this.autoScrollValue;
+
     // Restore regexp mode
     const regexpMode = params.get('regexp_mode');
     if (regexpMode === 'true') {
@@ -697,6 +733,7 @@ export default class LogStreamerController extends Controller {
     if (!this.autoScrollValue) return;
 
     this.#autoscrollPaused = true;
+    this.#newLines = false;
     this.autoScrollValue = this.autoscrollTarget.checked = false;
   }
 
@@ -704,6 +741,7 @@ export default class LogStreamerController extends Controller {
     if (!this.#window || this.#detached) return;
 
     this.#detached = true;
+    this.#newLines = false;
     this.#updateResultsDisplay();
   }
 
@@ -712,7 +750,12 @@ export default class LogStreamerController extends Controller {
     this.#liveEnd = endOffset;
     // Without autoscroll the lines on the screen are being read, so nothing may push them out.
     if (!this.autoScrollValue && this.#isWindowFull()) this.#detach();
-    if (this.#detached) return;
+    if (this.#detached) {
+      this.#newLines = true;
+      // At the very bottom there is nothing left to scroll that would load them.
+      if (this.#pixelsBelow() <= 2) this.#loadAhead();
+      return;
+    }
 
     this.#addBelow(lines, endOffset);
     this.scroll();
@@ -851,10 +894,12 @@ export default class LogStreamerController extends Controller {
       this.#dropBelow(this.#rowsFarFromView(this.#pixelsBelow()));
       this.scroll();
     } else {
+      const atBottom = this.#pixelsBelow() <= 2;
       this.#addBelow(page.lines, page.end_offset);
       this.#dropAbove(this.#rowsFarFromView(this.logLinesTarget.scrollTop));
       if (page.end_offset >= page.file_size || page.lines.length === 0) {
         this.#waitUntil = Date.now() + END_CHECK_INTERVAL;
+        if (atBottom && this.#scrollDirection === 'down') this.#reachEnd();
       }
     }
 
@@ -877,6 +922,8 @@ export default class LogStreamerController extends Controller {
         this.#updateResultsDisplay();
         return;
       }
+
+      if (this.#autoscrollPaused) this.#newLines = true;
 
       // Render JSON log lines into HTML strings
       const renderedLines = lines.map(line => this.#renderLogLineHtml(line));
@@ -962,6 +1009,7 @@ export default class LogStreamerController extends Controller {
     results.classList.remove('results-text--watching', 'results-text--live', 'results-text--found');
 
     this.#syncSearchPlaceholder();
+    this.#syncReturnButton();
 
     if (this.#isIdleSearch()) {
       results.textContent = 'No query';

@@ -132,6 +132,19 @@ class Onlylogs::FileTest < ActiveSupport::TestCase
     end
   end
 
+  test "watch returns once it is stopped, also when nothing is written" do
+    with_temp_file("Line 0\n") do |path|
+      log_file = Onlylogs::File.new(path, last_position: 7)
+      watcher = Thread.new { log_file.watch { |page| flunk "yielded #{page.lines.inspect}" } }
+
+      log_file.stop_watch
+
+      assert watcher.join(1.5), "still watching"
+    ensure
+      watcher&.kill
+    end
+  end
+
   test "watch waits for the rest of an incomplete line" do
     with_temp_file("Line 0\nLine") do |path|
       texts = []

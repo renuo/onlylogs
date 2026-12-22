@@ -173,6 +173,7 @@ module Onlylogs
       return unless @log_watcher_running
 
       @log_watcher_running = false
+      @log_file&.stop_watch
 
       # Wait for graceful shutdown
       if @log_watcher_thread&.alive?

@@ -30,6 +30,7 @@ module Onlylogs
     def watch
       loop do
         sleep 0.5
+        return if @watch_stopped
 
         loop do
           return if rotated?
@@ -41,6 +42,11 @@ module Onlylogs
           break if page.end_offset == page.file_size
         end
       end
+    end
+
+    # Makes a watch running in another thread return, also while nothing is written.
+    def stop_watch
+      @watch_stopped = true
     end
 
     # A rename rotation puts another inode under the name, a copytruncate rotation
