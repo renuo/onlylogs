@@ -44,6 +44,7 @@
                   log-streamer:cleared->log-cursor#reset log-streamer:cleared->text-selection#forgetSelection log-streamer:context-line->log-cursor#placeAt
                   log-streamer:rendering->text-selection#saveSelection log-streamer:rendered->text-selection#restoreSelection
                   log-streamer:shifted->text-selection#shift log-streamer:shifted->log-cursor#shift
+                  log-cursor:jump-start->log-streamer#jumpToStart log-cursor:jump-end->log-streamer#jumpToEnd log-streamer:jumped->log-cursor#moveToFirst
                   log-cursor:move->log-streamer#pauseForSelection log-cursor:select->text-selection#showForSelection
                   log-cursor:search->text-selection#searchSelectedText keyboard-shortcuts:lines->log-cursor#focus
                   log-streamer:context-line->queries#cleared"
@@ -66,6 +67,11 @@
           Type a query to search this file.
         <% end %>
       </p>
+    </div>
+
+    <div class="onlylogs-filter-hint" data-log-streamer-target="filterHint" hidden>
+      Older lines are not loaded while following a query.
+      <button type="button" data-action="click->log-streamer#switchToSearch">Search the whole file</button>
     </div>
 
     <button type="button"

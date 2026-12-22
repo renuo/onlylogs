@@ -70,8 +70,8 @@ export default class LogCursorController extends Controller {
       case "ArrowUp": case "k": return this.#moveBy(-1)
       case "PageDown": return this.#moveBy(this.#pageSize())
       case "PageUp": return this.#moveBy(-this.#pageSize())
-      case "Home": case "g": return this.#moveTo(0)
-      case "End": case "G": return this.#moveTo(this.#rowsAmount - 1)
+      case "Home": case "g": return this.#jump("start") || this.#moveTo(0)
+      case "End": case "G": return this.#jump("end") || this.#moveTo(this.#rowsAmount - 1)
       case "ArrowRight": return this.#selectWord(1, event.shiftKey)
       case "ArrowLeft": return this.#selectWord(-1, event.shiftKey)
       case "Enter": case "o": return this.#open()
@@ -79,6 +79,20 @@ export default class LogCursorController extends Controller {
       case "Escape": return this.#escape()
       default: return false
     }
+  }
+
+  moveToFirst() {
+    this.index = 0
+    this.#paint()
+  }
+
+  #jump(end) {
+    const jumped = this.dispatch(`jump-${end}`).defaultPrevented
+    if (jumped) {
+      window.getSelection().removeAllRanges()
+      this.reset()
+    }
+    return jumped
   }
 
   #moveBy(delta) {

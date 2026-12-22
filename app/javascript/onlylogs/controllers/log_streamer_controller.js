@@ -23,7 +23,7 @@ export default class LogStreamerController extends Controller {
     endPosition: { type: Number, default: 0 }
   };
 
-  static targets = ["logLines", "filterInput", "results", "liveButton", "searchButton", "message", "regexpMode", "caseInsensitive", "websocketStatus", "stopButton", "clearButton", "autoscroll", "rangeSliderContainer", "startSlider", "endSlider", "searchPlaceholder", "returnButton"];
+  static targets = ["logLines", "filterInput", "results", "liveButton", "searchButton", "message", "regexpMode", "caseInsensitive", "websocketStatus", "stopButton", "clearButton", "autoscroll", "rangeSliderContainer", "startSlider", "endSlider", "searchPlaceholder", "returnButton", "filterHint"];
 
   // When the current live query started, so "0 matches" can say since when.
   #liveFilterStartedAt = null;
@@ -39,6 +39,7 @@ export default class LogStreamerController extends Controller {
   // False once the user has switched autoscroll off: reaching the end leaves it off then.
   #followAtEnd = true;
   #newLines = false;
+  #scrolledToTop = false;
   // Until live_started arrives, live lines still belong to the previous position.
   #starting = false;
   #returning = false;
@@ -166,6 +167,8 @@ export default class LogStreamerController extends Controller {
 
     this.#opening = false;
     this.#scrollDirection = delta < 0 ? 'up' : 'down';
+    this.#scrolledToTop = delta < 0 && lines.scrollTop <= 2;
+    this.#syncFilterHint();
     if (delta < 0 && this.#pixelsBelow() > 2) {
       this.#pauseAutoscroll();
       this.#returning = false;
@@ -175,6 +178,52 @@ export default class LogStreamerController extends Controller {
       this.#reachEnd();
     }
     this.#loadAhead();
+  }
+
+  jumpToStart(event) {
+    if (!this.#window || this.#window.start === 0) return;
+
+    event.preventDefault();
+    this.#jumpTo(0);
+  }
+
+  jumpToEnd(event) {
+    if (!this.isLiveMode()) return;
+
+    event.preventDefault();
+    this.goToLive();
+  }
+
+  #jumpTo(offset) {
+    this.#pauseAutoscroll();
+    this.#returning = false;
+    this.#detach();
+    this.#request?.abort();
+    this.#loadPage('after', offset, page => {
+      this.#replaceLines(page);
+      this.dispatch("jumped");
+    });
+  }
+
+  #replaceLines(page) {
+    this.#offsets = [];
+    this.clusterize.clear();
+    this.dispatch("cleared");
+
+    Object.assign(this.#window, { start: page.start_offset, floor: 0 });
+    this.#addBelow(page.lines, page.end_offset);
+    this.logLinesTarget.scrollTop = 0;
+    this.#lastScrollTop = 0;
+    this.#scrollDirection = 'up';
+    this.#waitUntil = 0;
+    this.#updateResultsDisplay();
+    this.#fill();
+  }
+
+  #syncFilterHint() {
+    if (!this.hasFilterHintTarget) return;
+
+    this.filterHintTarget.hidden = !(this.isLiveMode() && this.#liveFiltered && this.#scrolledToTop);
   }
 
   #reachEnd() {
@@ -718,6 +767,7 @@ export default class LogStreamerController extends Controller {
     this.#request = null;
     this.#waitUntil = 0;
     this.#window = null;
+    this.#scrolledToTop = false;
     this.#opening = false;
     this.#offsets = [];
     this.#detached = false;
@@ -774,7 +824,6 @@ export default class LogStreamerController extends Controller {
     this.#offsets = lines.map(line => line.byte_offset).concat(this.#offsets);
     this.#window.start = startOffset;
     this.#shiftRows(lines.length, () => this.clusterize.prepend(lines.map(line => this.#renderLogLineHtml(line))));
-    this.#lastScrollTop = this.logLinesTarget.scrollTop;
   }
 
   #dropAbove(limit) {
@@ -787,7 +836,6 @@ export default class LogStreamerController extends Controller {
     this.#offsets = this.#offsets.slice(count);
     this.#window.start = this.#offsets[0];
     this.#shiftRows(-count, () => this.clusterize.prune(count));
-    this.#lastScrollTop = this.logLinesTarget.scrollTop;
   }
 
   #dropBelow(limit) {
@@ -800,7 +848,6 @@ export default class LogStreamerController extends Controller {
     this.#window.end = this.#offsets[this.#offsets.length - count];
     this.#offsets = this.#offsets.slice(0, -count);
     this.#shiftRows(0, () => this.clusterize.pruneBottom(count));
-    this.#lastScrollTop = this.logLinesTarget.scrollTop;
     this.#detach();
   }
 
@@ -808,6 +855,7 @@ export default class LogStreamerController extends Controller {
     this.#pendingShift = count;
     change();
     this.#announceShift();
+    this.#lastScrollTop = this.logLinesTarget.scrollTop;
   }
 
   #announceShift() {
@@ -855,7 +903,7 @@ export default class LogStreamerController extends Controller {
     }
   }
 
-  async #loadPage(direction, offset) {
+  async #loadPage(direction, offset, show = page => this.#showPage(direction, page)) {
     const request = this.#request = new AbortController();
     const params = new URLSearchParams({
       log_file_path: this.filePathValue, inode: this.#window.inode, [direction]: offset
@@ -878,7 +926,7 @@ export default class LogStreamerController extends Controller {
         return;
       }
 
-      this.#showPage(direction, page);
+      show(page);
     } catch (error) {
       if (request !== this.#request) return;
 
@@ -1010,6 +1058,7 @@ export default class LogStreamerController extends Controller {
 
     this.#syncSearchPlaceholder();
     this.#syncReturnButton();
+    this.#syncFilterHint();
 
     if (this.#isIdleSearch()) {
       results.textContent = 'No query';
