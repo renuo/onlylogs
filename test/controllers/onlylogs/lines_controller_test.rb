@@ -166,6 +166,16 @@ module Onlylogs
       assert_not_includes response.body, @temp_dir
     end
 
+    test "returns not found for a file the server may not read" do
+      skip "root can read every file" if Process.uid.zero?
+      ::File.chmod(0o000, @log_file_path)
+
+      get_lines(after: 0)
+
+      assert_response :not_found
+      assert_equal "Log file cannot be read", response.parsed_body["error"]
+    end
+
     test "is basic auth protected when basic auth is enabled" do
       Onlylogs.configure do |config|
         config.disable_basic_authentication = false

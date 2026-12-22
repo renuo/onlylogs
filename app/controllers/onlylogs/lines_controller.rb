@@ -5,6 +5,7 @@ module Onlylogs
     include LogFileScoped
 
     rescue_from(Errno::ENOENT) { render_error("Log file not found", :not_found) }
+    rescue_from(Errno::EACCES) { render_error("Log file cannot be read", :not_found) }
 
     def index
       no_store
