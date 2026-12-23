@@ -7,8 +7,8 @@ module Onlylogs
     end
 
     def initialize_watcher(data)
-      # Prevent duplicate calls with identical parameters
-      if @last_initialize_params == data
+      # Prevent duplicate calls with identical parameters. Resuming is always meant.
+      if @last_initialize_params == data && data["resume_from"].nil?
         Rails.logger.info "Onlylogs: Ignoring duplicate initialize_watcher call"
         return
       end
@@ -39,12 +39,14 @@ module Onlylogs
         read_static(file_path, filter, regexp_mode, start_position, end_position, case_sensitive: case_sensitive)
       else
         # Follow the tail of the file indefinitely
-        start_log_watcher(file_path, filter, regexp_mode, case_sensitive: case_sensitive)
+        start_log_watcher(file_path, filter, regexp_mode, case_sensitive: case_sensitive,
+          resume_from: data["resume_from"]&.to_i, inode: data["inode"].presence)
       end
     end
 
     def stop_watcher
       cleanup_existing_operations
+      @last_initialize_params = nil
       transmit({action: "finish", content: "Search stopped."})
     end
 
@@ -93,11 +95,13 @@ module Onlylogs
     # an explicit cursor (matches the default whole-file live-mode page load).
     LIVE_TAIL_BYTES = 10_000
 
+    MAX_RESUME_BYTES = 1024 * 1024
+
     # The button re-runs the viewer's own reset, which reopens the file at its current tail.
     ROTATED_MESSAGE = 'The file was rotated. <button type="button" class="reload-button" ' \
       'data-action="click->log-streamer#reset">Reload</button>'
 
-    def start_log_watcher(file_path, filter = nil, regexp_mode = false, case_sensitive: true)
+    def start_log_watcher(file_path, filter = nil, regexp_mode = false, case_sensitive: true, resume_from: nil, inode: nil)
       return if @log_watcher_running
 
       @log_watcher_running = true
@@ -107,33 +111,48 @@ module Onlylogs
 
       transmit({action: "message", content: "Reading file. Please wait..."})
 
-      # Start from LIVE_TAIL_BYTES from the end, or from the beginning if file is smaller
-      starting_position = [::File.size(file_path) - LIVE_TAIL_BYTES, 0].max
-      @log_file = Onlylogs::File.new(file_path, last_position: starting_position)
+      @log_file = Onlylogs::File.new(file_path, last_position: [resume_from.to_i, 0].max)
+
+      if @log_file.rotated? || (inode && inode.to_s != @log_file.inode.to_s)
+        transmit({action: "finish", content: ROTATED_MESSAGE})
+        @log_watcher_running = false
+        return
+      end
+
+      file_size = @log_file.size
+      resumed = !resume_from.nil? && file_size - @log_file.last_position <= MAX_RESUME_BYTES
+      @log_file.go_to_position([file_size - LIVE_TAIL_BYTES, 0].max) unless resumed
 
       transmit({action: "message", content: ""})
+      transmit({
+        action: "live_started",
+        inode: @log_file.inode.to_s,
+        start_offset: @log_file.page_after(@log_file.last_position).start_offset,
+        resumed: resumed
+      })
 
       @log_watcher_thread = Thread.new do
         Rails.logger.silence(Logger::ERROR) do
-          @log_file.watch do |new_lines|
+          @log_file.watch do |page|
             break unless @log_watcher_running
 
             # Collect all filtered lines from this batch
             lines_to_send = []
 
-            new_lines.each do |log_line|
-              if @filter.present? && !Onlylogs::Grep.match_line?(log_line, @filter, regexp_mode: @regexp_mode,
+            page.lines.each do |line|
+              if @filter.present? && !Onlylogs::Grep.match_line?(line.text, @filter, regexp_mode: @regexp_mode,
                 case_sensitive: @case_sensitive)
                 next
               end
 
-              lines_to_send << render_log_line(log_line)
+              lines_to_send << LogLineRenderer.render(line.text, byte_offset: line.offset)
             end
 
             if lines_to_send.any?
               transmit({
                 action: "append_logs",
-                lines: lines_to_send
+                lines: lines_to_send,
+                end_offset: page.end_offset
               })
             end
           end
@@ -154,6 +173,7 @@ module Onlylogs
       return unless @log_watcher_running
 
       @log_watcher_running = false
+      @log_file&.stop_watch
 
       # Wait for graceful shutdown
       if @log_watcher_thread&.alive?
@@ -194,7 +214,7 @@ module Onlylogs
             case_sensitive: case_sensitive) do |log_line, byte_offset|
             # Buffer previous line and skip it to avoid cut-off lines at boundaries
             if last_line
-              @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset,
+              @batch_sender.add_line(LogLineRenderer.render(last_line, byte_offset: last_byte_offset,
                 show_expand_button: show_expand_button))
               line_count += 1
             end
@@ -205,7 +225,7 @@ module Onlylogs
 
         # Send last line only if no end_position (avoid cut-off line at byte boundary)
         if last_line && !end_position
-          @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset, show_expand_button: filter.present?))
+          @batch_sender.add_line(LogLineRenderer.render(last_line, byte_offset: last_byte_offset, show_expand_button: filter.present?))
           line_count += 1
         end
 
@@ -285,16 +305,6 @@ module Onlylogs
       end
     rescue => e
       Rails.logger.error "Error reading byte range: #{e.message}"
-    end
-
-    def render_log_line(log_line, byte_offset: nil, show_expand_button: false)
-      parsed = FilePathParser.parse(AnsiColorParser.parse(ERB::Util.html_escape(log_line)))
-
-      {
-        content: parsed,
-        byte_offset: byte_offset,
-        show_expand_button: show_expand_button
-      }
     end
   end
 end

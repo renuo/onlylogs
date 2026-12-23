@@ -131,23 +131,36 @@
     self.prune = function(count) {
       if(count <= 0 || rows.length <= count) return;
       rows = rows.slice(count);
-      var scroll_top = self.scroll_elem.scrollTop;
+      keepInPlace(-count);
+    }
+    self.pruneBottom = function(count) {
+      if(count <= 0 || rows.length <= count) return;
+      rows = rows.slice(0, rows.length - count);
       self.insertToDOM(rows, cache);
-      self.scroll_elem.scrollTop = Math.max(0, scroll_top - (count * self.options.item_height));
     }
     self.getScrollProgress = function() {
       return this.options.scroll_top / (rows.length * this.options.item_height) * 100 || 0;
     }
 
+    const keepInPlace = function(added) {
+      const content_style = self.content_elem.style;
+      content_style.minHeight = rows.length * self.options.item_height + 'px';
+      self.scroll_elem.scrollTop += added * self.options.item_height;
+      self.insertToDOM(rows, cache);
+      content_style.minHeight = '';
+      last_cluster = self.getClusterNum(rows);
+    }
     var add = function(where, _new_rows) {
       var new_rows = isArray(_new_rows)
         ? _new_rows
         : [];
       if( ! new_rows.length) return;
+      const keep_in_place = where == 'prepend' && rows.length;
       rows = where == 'append'
         ? rows.concat(new_rows)
         : new_rows.concat(rows);
-      self.insertToDOM(rows, cache);
+      if(keep_in_place) keepInPlace(new_rows.length);
+      else self.insertToDOM(rows, cache);
     }
     self.append = function(rows) {
       add('append', rows);
@@ -185,7 +198,7 @@
       var nodes = this.content_elem.children;
       if( ! nodes.length) return;
       var node = nodes[Math.floor(nodes.length / 2)];
-      opts.item_height = node.offsetHeight;
+      opts.item_height = node.getBoundingClientRect().height;
       // consider table's border-spacing
       if(opts.tag == 'tr' && getStyle('borderCollapse', this.content_elem) != 'collapse')
         opts.item_height += parseInt(getStyle('borderSpacing', this.content_elem), 10) || 0;

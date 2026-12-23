@@ -4,15 +4,12 @@ require "sqlite_shards"
 
 module Onlylogs
   class QueriesController < ViewerController
-    before_action :set_log_file
+    include LogFileScoped
 
     rescue_from(ActiveRecord::RecordInvalid) { |e| render_invalid(e.record) }
     rescue_from(ActiveRecord::RecordNotUnique) { render_error("Name has already been taken", :unprocessable_entity) }
     rescue_from(ActiveRecord::RecordNotFound) { render_error("Query not found", :not_found) }
-    rescue_from(Onlylogs::Error) { render_error("Log file not found", :not_found) }
     rescue_from(SqliteShards::UnavailableError) { |e| render_error("Saved queries are unavailable: #{e.message}", :service_unavailable) }
-    rescue_from(ForbiddenPathError) { |e| render_error(e.message, :forbidden) }
-    rescue_from(SecureFilePath::SecurityError) { |e| render_error(e.message, :bad_request) }
 
     def index
       render json: {queries: @log_file.queries}
@@ -48,25 +45,11 @@ module Onlylogs
       params.expect(query: [:name, :filter, :regexp_mode, :case_insensitive])
     end
 
-    def set_log_file
-      path = SecureFilePath.decrypt(params.require(:log_file_path))
-
-      unless Onlylogs.file_path_permitted?(path) && Onlylogs.log_file_authorized?(self, path)
-        raise ForbiddenPathError, "Access denied to this log file"
-      end
-
-      @log_file = File.new(path)
-    end
-
     def render_invalid(record)
       render json: {
         error: record.errors.full_messages.to_sentence,
         errors: record.errors.to_hash
       }, status: :unprocessable_entity
-    end
-
-    def render_error(message, status)
-      render json: {error: message}, status: status
     end
   end
 end

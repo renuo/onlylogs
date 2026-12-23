@@ -1,6 +1,6 @@
 module Onlylogs
   class File
-    attr_reader :path, :last_position
+    attr_reader :path, :last_position, :inode
 
     def initialize(path, last_position: 0)
       self.path = path
@@ -25,18 +25,19 @@ module Onlylogs
       self.last_position = position
     end
 
-    # Yields new lines until the file is rotated away from under its name; then
-    # returns, since the position no longer means anything on the file now there.
-    def watch(&block)
-      loop do
-        sleep 0.5
-        return if rotated?
-
-        new_lines = read_new_lines
-        next if new_lines.empty?
-
-        yield new_lines
+    # Yields new lines as LinePages until the file is rotated away from under its name;
+    # then returns, since the position no longer means anything on the file now there.
+    def watch
+      until @watch_stopped || rotated?
+        page = read_new_page
+        yield page if page
+        sleep 0.5 unless page && page.end_offset < page.file_size
       end
+    end
+
+    # Makes a watch running in another thread return, also while nothing is written.
+    def stop_watch
+      @watch_stopped = true
     end
 
     # A rename rotation puts another inode under the name, a copytruncate rotation
@@ -74,6 +75,10 @@ module Onlylogs
       true
     end
 
+    def page_before(offset) = ::File.open(path, "rb") { |io| LinePage.before(io, offset) }
+
+    def page_after(offset) = ::File.open(path, "rb") { |io| LinePage.after(io, offset) }
+
     # +timeout+ is in seconds and defaults to nil, meaning unbounded. See
     # Grep.grep.
     def grep(filter, regexp_mode: false, case_sensitive: true, start_position: 0, end_position: nil,
@@ -89,39 +94,16 @@ module Onlylogs
 
     attr_writer :path, :last_position
 
-    def read_new_lines
-      return [] unless exist?
+    def read_new_page
+      return if size <= last_position
 
-      current_size = ::File.size(path)
-      return [] if current_size <= last_position
+      page = page_after(last_position)
+      return if page.lines.empty? || page.inode != inode
 
-      lines = []
-
-      ::File.open(path, "rb") do |file|
-        file.seek(last_position)
-
-        # Skip first line if we're mid-line (not at start or after newline)
-        if last_position > 0
-          file.seek(last_position - 1)
-          skip_first = (file.read(1) != "\n")
-          file.seek(last_position)
-          file.gets if skip_first # Consume incomplete line
-        end
-
-        # Read complete lines using gets (memory efficient, no buffer needed)
-        while (line = file.gets)
-          if line.end_with?("\n")
-            # Complete line - store as simple string
-            lines << line.chomp.force_encoding(Encoding::UTF_8).scrub
-            self.last_position = file.pos
-          else
-            # Incomplete line at EOF - skip it
-            break
-          end
-        end
-      end
-
-      lines
+      self.last_position = page.end_offset
+      page
+    rescue Errno::ENOENT # rotated away just now
+      nil
     end
 
     def validate!

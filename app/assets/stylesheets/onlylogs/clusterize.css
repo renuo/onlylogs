@@ -1,6 +1,7 @@
 /* Clusterize scroll container. Height is controlled by parent container. */
 .clusterize-scroll{
   overflow: auto;
+  overflow-anchor: none;
 }
 
 /**
