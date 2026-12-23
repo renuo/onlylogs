@@ -5,6 +5,7 @@ require "test_helper"
 module Onlylogs
   class ConfigurationTest < ActiveSupport::TestCase
     def setup
+      @original_configuration = Onlylogs.configuration
       # Reset configuration for each test
       Onlylogs.instance_variable_set(:@configuration, nil)
 
@@ -20,6 +21,7 @@ module Onlylogs
     end
 
     def teardown
+      Onlylogs.instance_variable_set(:@configuration, @original_configuration)
       FileUtils.rm_rf(@test_dir) if ::File.exist?(@test_dir)
     end
 

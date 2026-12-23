@@ -412,9 +412,11 @@ module Onlylogs
           "the failing drain should trip the circuit"
 
         drain.status = 200
-        sleep 0.4
-        logger.add(Logger::INFO, "after recovery")
-        assert wait_until { drain.received.include?("after recovery") }
+        recovered = wait_until do
+          logger.add(Logger::INFO, "after recovery")
+          drain.received.include?("after recovery")
+        end
+        assert recovered, "the drain should receive live lines again once the circuit closes"
       end
 
       assert sender.alive?, "the sender thread died on a warning it could not write"
