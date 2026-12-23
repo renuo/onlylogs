@@ -27,6 +27,11 @@ module Onlylogs
       app.config.assets.precompile += %w[onlylogs_manifest]
     end
 
+    # After the app's own initializers, so that it also sits above the middleware they put first.
+    initializer "onlylogs.unhandled_errors", after: :load_config_initializers do |app|
+      app.config.middleware.insert_before 0, Onlylogs::UnhandledErrorLogger if Onlylogs::UnhandledErrorLogger.enabled?
+    end
+
     if defined?(Importmap)
       initializer "onlylogs.importmap", after: "importmap" do |app|
         Onlylogs.importmap.draw(root.join("config/importmap.rb"))
