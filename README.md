@@ -151,6 +151,18 @@ defaults.
 A wrong value (for example a negative number) is ignored with a warning and the default is used. A wrong
 `ONLYLOGS_DRAIN_URL` never stops your app from booting: it just logs locally.
 
+### Job queue time
+
+Set `ONLYLOGS_JOB_QUEUE_TIME=true` to log how long each Active Job waited in its queue before it started:
+
+```
+[job_queue_time] job=ReportJob queue=default queue_time_ms=1234
+```
+
+The wait counts from when the job was due: its scheduled time for a delayed job or a retry, its enqueue time
+otherwise. It works with any queue adapter, as long as the job runs through Active Job, and needs no change to your
+jobs. The line goes to the job logger, so with `HttpLogger` it reaches onlylogs.io too.
+
 ### What happens when the drain is down
 
 Your app must never become slow or crash because of logging. `HttpLogger` sends the lines from a background thread,

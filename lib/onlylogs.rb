@@ -9,6 +9,7 @@ require "onlylogs/socket_device"
 require "onlylogs/http_device"
 require "onlylogs/socket_logger"
 require "onlylogs/http_logger"
+require "onlylogs/job_queue_time"
 
 # require "zeitwerk"
 #

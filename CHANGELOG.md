@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Logs the queue time of Active Jobs.** With `ONLYLOGS_JOB_QUEUE_TIME=true`, every job logs a
+  `[job_queue_time] job=... queue=... queue_time_ms=...` line when it starts: the time it waited since it was
+  enqueued, or since it was due for a delayed job or a retry.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
