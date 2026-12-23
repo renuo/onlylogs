@@ -151,6 +151,19 @@ defaults.
 A wrong value (for example a negative number) is ignored with a warning and the default is used. A wrong
 `ONLYLOGS_DRAIN_URL` never stops your app from booting: it just logs locally.
 
+### Unhandled errors
+
+Rails does not log an error raised by one of the first middleware, for example a malformed multipart body: it goes
+straight to the web server. Set `ONLYLOGS_UNHANDLED_ERRORS=true` to log these too, with the first lines of the
+backtrace:
+
+```
+[unhandled_error] error=Rack::Multipart::BoundaryTooLongError method=POST path=/letters message="..."
+```
+
+The error is raised again after it is logged, so the response and your error tracker do not change. It works with any
+web server. Requests that the web server itself cannot parse are not covered.
+
 ### What happens when the drain is down
 
 Your app must never become slow or crash because of logging. `HttpLogger` sends the lines from a background thread,

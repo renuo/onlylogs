@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Logs the errors that never reach the Rails log.** With `ONLYLOGS_UNHANDLED_ERRORS=true`, an error raised before
+  Rails could log it (for example a malformed multipart body) logs an
+  `[unhandled_error] error=... method=... path=... message=...` line with the top of its backtrace. The response does
+  not change.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
