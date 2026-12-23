@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **`HttpLogger` can log memory, CPU and threads.** With `ONLYLOGS_PROCESS_STATS=true` every process that logs writes
+  one `[process_stats]` line per minute with its memory, the memory of the container, CPU, live heap slots, GC runs
+  and threads, so these can be charted from the logs. `ONLYLOGS_PROCESS_STATS_INTERVAL` sets the seconds between two
+  lines. It is off by default.
+- **`HttpLogger` can log load, swap, disk and network of the host.** With `ONLYLOGS_HOST_STATS=true` one process per
+  machine (or container) writes a `[host_stats]` line with load average, swap, disk IO and network traffic, and one
+  `[disk_stats]` line with the used and free space of each filesystem. `ONLYLOGS_HOST_STATS_PATHS` chooses the
+  filesystems. It is off by default.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
