@@ -62,6 +62,9 @@ query_regex="${query_regex//$placeholder/$actual_color_regex}"
 # Build grep command
 # -a: a NUL byte makes grep take the file for binary and print "Binary file matches" instead of the lines
 grep_cmd=(grep -E -h -a)          # -h = no filename (portable)
+# --line-buffered: hand over a match as soon as it is found. In a pipe grep keeps its output until a buffer is full or
+# the search ends, and a search that runs out of time loses it. BusyBox grep does not have it, and would refuse to run
+echo | grep -q --line-buffered "" 2>/dev/null && grep_cmd+=(--line-buffered)
 if [ -n "$max_matches" ]; then
   grep_cmd+=(-m "$max_matches")   # -m = max count (portable)
 fi

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The engines hand over a match as soon as they find it.** ripgrep and grep kept their output until they had a full
+  buffer or the search ended, so a rare match came at the end, and never when the search ran out of time.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
