@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A new search no longer shows lines of the one before.** The last lines of a search, still on their way when the
+  query changed, were added to the new one and counted. Every search now has its own Action Cable identifier, so they
+  are dropped, and a search that replaces a running one starts half a second sooner.
+- **A lost connection no longer doubles the results of a search.** A finished search keeps its results and your place in
+  them, and one that was cut off starts over.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
