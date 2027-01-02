@@ -280,8 +280,9 @@ module Onlylogs
 
       return if start_position < 0 || range_size <= 0 || start_position >= file_size
 
+      # A read with a length returns a binary string, which JSON refuses as soon as a byte is not ASCII
       ::File.read(file_path, range_size, start_position).each_line do |line|
-        yield line.chomp, line.bytesize
+        yield line.chomp.force_encoding(Encoding::UTF_8).scrub, line.bytesize
       end
     rescue => e
       Rails.logger.error "Error reading byte range: #{e.message}"
