@@ -77,10 +77,10 @@ module Onlylogs
     # +timeout+ is in seconds and defaults to nil, meaning unbounded. See
     # Grep.grep.
     def grep(filter, regexp_mode: false, case_sensitive: true, start_position: 0, end_position: nil,
-      max_matches: Onlylogs.max_line_matches, timeout: nil, &block)
+      max_matches: Onlylogs.max_line_matches, timeout: nil, stopped: nil, &block)
       Grep.grep(filter, path, regexp_mode: regexp_mode, case_sensitive: case_sensitive,
         start_position: start_position, end_position: end_position, max_matches: max_matches,
-        timeout: timeout) do |content|
+        timeout: timeout, stopped: stopped) do |content|
         yield content
       end
     end

@@ -316,6 +316,7 @@
           }
 
           .stop-search-button {
+            animation: onlylogs-stop-in 0.3s step-end;
             font: inherit;
             background-color: var(--ol-alert);
             color: white;
@@ -1276,6 +1277,11 @@
           text-decoration: none;
           pointer-events: none;
           animation: onlylogs-hint-in 0.12s ease-out;
+        }
+
+        /* Most searches end at once: without the wait the button would only flash. */
+        @keyframes onlylogs-stop-in {
+          from { position: absolute; visibility: hidden; }
         }
 
         @keyframes onlylogs-hint-in {

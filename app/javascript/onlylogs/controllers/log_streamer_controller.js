@@ -568,6 +568,7 @@ export default class LogStreamerController extends Controller {
       data.end_position = this.endPositionValue;
     }
 
+    this.isSearchFinished = this.isLiveMode();
     this.subscription.perform('initialize_watcher', data);
 
     this.updateStopButtonVisibility();

@@ -25,9 +25,11 @@ module Onlylogs
     # or the whole match when it has none. The engine finds the line and Ruby reads
     # the groups back from it, so a pattern the two read differently, or one that
     # times out, yields nil there instead.
+    # +stopped+ is asked four times a second whether to give up. A +break+ out of the
+    # block does it too, but only when there is a match to yield.
     def self.grep(pattern, file_path, start_position: 0, end_position: nil, regexp_mode: false,
       case_sensitive: true, max_matches: Onlylogs.max_line_matches, context: 0, captures: false,
-      timeout: nil, &block)
+      timeout: nil, stopped: nil, &block)
       context = 0 unless Onlylogs.ripgrep_enabled?
       regexp_mode ||= captures
       capture_pattern = compile(pattern, case_sensitive: case_sensitive) if captures
@@ -52,7 +54,7 @@ module Onlylogs
       ActiveSupport::Notifications.instrument("search.onlylogs", file_path: file_path,
         query: pattern, regexp: regexp_mode, case_sensitive: case_sensitive, start_position: start_position,
         end_position: end_position, max_matches: max_matches) do |payload|
-        each_output_line(command_args, timeout: timeout) do |line|
+        each_output_line(command_args, timeout: timeout, stopped: stopped) do |line|
           line = line.scrub.chomp
           next if context.positive? && line == GROUP_SEPARATOR
 
@@ -135,7 +137,7 @@ module Onlylogs
     # Closing first waits for a child that, having matched nothing, never wrote
     # and so never received SIGPIPE. That is how a 25 second timeout once turned
     # into a 24 minute request.
-    def self.each_output_line(command_args, timeout: nil, &block)
+    def self.each_output_line(command_args, timeout: nil, stopped: nil)
       reader, writer = IO.pipe
 
       begin
@@ -149,7 +151,12 @@ module Onlylogs
       end
 
       begin
-        reader.each_line(&block)
+        until stopped&.call
+          next if stopped && !reader.wait_readable(STOP_CHECK_INTERVAL)
+          break unless (line = reader.gets)
+
+          yield line
+        end
       ensure
         status = stop(pid)
         reader.close
@@ -161,6 +168,7 @@ module Onlylogs
     # timeout(1) exits with this when it had to stop the command.
     TIMED_OUT_EXIT_STATUS = 124
     KILL_GRACE_PERIOD = 0.5
+    STOP_CHECK_INTERVAL = 0.25
 
     SEARCH_NICENESS = 19
 

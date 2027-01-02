@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A search that finds nothing can be stopped.** The Stop button came with the first lines, so such a search never showed
+  it. Stopping it also had no effect on the server, where the search went on to the end of the file: now it ends within
+  a quarter of a second, and so does one that is replaced by another query.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,

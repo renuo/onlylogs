@@ -188,6 +188,18 @@ module Onlylogs
       assert_match(/did not reach the end of the file/, transmissions.last["content"])
     end
 
+    test "stopping a search that matches nothing ends it" do
+      with_search_command(["sleep", "8"]) do
+        subscribe
+        search = Thread.new { perform :initialize_watcher, initialize_data(filter: "absent") }
+        wait_for_transmission("message")
+        perform :stop_watcher
+
+        assert search.join(4), "the search went on after Stop"
+        assert_equal "Search stopped.", transmissions.last["content"]
+      end
+    end
+
     # Replaces the search with a command that never finishes, so the ceiling is
     # what ends it rather than the size of the fixture.
     def with_search_command(command)
