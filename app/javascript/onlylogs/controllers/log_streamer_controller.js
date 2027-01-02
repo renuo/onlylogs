@@ -413,7 +413,8 @@ export default class LogStreamerController extends Controller {
 
     this.#updateUrlParams({
       start_position: isDefaultRange ? null : start,
-      end_position: isDefaultRange ? null : end
+      // A range up to the end of the file has no end: the file grows
+      end_position: isDefaultRange || end >= this.fileSizeValue ? null : end
     });
 
     // Clear byte_offset and highlighting if it falls outside the new range
@@ -521,8 +522,7 @@ export default class LogStreamerController extends Controller {
 
     // A bounded range - the slider, or the window "show around this line" opens -
     // is a read of a known slice, not an unbounded scan, so it still runs.
-    const start = parseInt(this.startSliderTarget.value);
-    const end = parseInt(this.endSliderTarget.value);
+    const { start, end } = this.#selectedRange();
     return this.#isFullRange(start, end);
   }
 
@@ -555,13 +555,11 @@ export default class LogStreamerController extends Controller {
       case_insensitive: this.caseInsensitiveValue
     };
 
-    // Use range slider values if available and not at defaults
-    const startSliderValue = parseInt(this.startSliderTarget.value);
-    const endSliderValue = parseInt(this.endSliderTarget.value);
+    const { start, end } = this.#selectedRange();
 
-    if (!this.#isFullRange(startSliderValue, endSliderValue)) {
-      data.start_position = startSliderValue;
-      data.end_position = endSliderValue;
+    if (!this.#isFullRange(start, end)) {
+      data.start_position = start;
+      data.end_position = end;
     } else if (this.modeValue === 'static' && this.endPositionValue > 0) {
       // Byte-offset explore window - reads a bounded range
       data.start_position = this.startPositionValue;
@@ -812,7 +810,17 @@ export default class LogStreamerController extends Controller {
   #isFullRange(start, end) {
     const step = Number(this.endSliderTarget.step) || 1;
 
-    return start <= 0 && end >= this.fileSizeValue - step;
+    return start <= 0 && (end === null || end >= this.fileSizeValue - step);
+  }
+
+  // The selected range, from the URL: the handles snap it to their step. No end is the end of the file.
+  #selectedRange() {
+    const params = new URLSearchParams(window.location.search);
+
+    return {
+      start: parseInt(params.get('start_position')) || 0,
+      end: parseInt(params.get('end_position')) || null
+    };
   }
 
   // The live values of the two handles.
