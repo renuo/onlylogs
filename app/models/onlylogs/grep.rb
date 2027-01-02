@@ -114,6 +114,7 @@ module Onlylogs
       command_args += ["--context", context.to_s] if context.positive?
       command_args << "--regexp" if regexp_mode
       command_args << "--case-insensitive" unless case_sensitive
+      pattern = with_flexible_spaces(pattern) if regexp_mode
 
       # Add byte range parameters if specified
       if start_position > 0 || end_position
@@ -123,6 +124,16 @@ module Onlylogs
 
       command_args + [pattern, file_path]
     end
+
+    # In a query a space stands for any run of spaces and color codes, in a regular
+    # expression too. Not inside brackets, where it is one character of the set, and
+    # not when it is escaped.
+    def self.with_flexible_spaces(regexp)
+      regexp.gsub(/\\.|\[\^?\]?(?:\[:\w+:\]|\\.|[^\]])*\]| +/m) { |part| part.start_with?(" ") ? FLEXIBLE_SPACES : part }
+    end
+
+    # In a group of its own, so that a quantifier after the space, as in " ?", applies to the whole run
+    FLEXIBLE_SPACES = "(([[:space:]]|\e\\[[0-9;]*m)+)"
 
     # Runs the search subprocess and yields its output line by line.
     #
@@ -220,8 +231,9 @@ module Onlylogs
     def self.match_line?(line, string, regexp_mode: false, case_sensitive: true)
       # Strip ANSI color codes from the line before matching
       stripped_line = line.gsub(ANSI_COLOR, "")
-      # Normalize multiple spaces to single spaces
+      # Normalize multiple spaces to single spaces, in the line and in the query
       normalized_line = stripped_line.gsub(/\s+/, " ")
+      string = string.squeeze(" ")
 
       pattern = regexp_mode ? string : Regexp.escape(string)
       options = case_sensitive ? nil : Regexp::IGNORECASE

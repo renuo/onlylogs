@@ -109,6 +109,25 @@ class Onlylogs::GrepTest < ActiveSupport::TestCase
     # assert Onlylogs::Grep.match_line?("[d310974f-969e-4f61-8502-07b7f51fdaef]   [1m[36mCACHE Book Count (0.0ms)[0m  [1m[34mSELECT COUNT(*) FROM \"books\"[0m", "07b7f51fdaef]   CACHE")
   end
 
+  test_both_engine_modes "a space in a query stands for any run of spaces, in a search and in live mode" do |engine_name|
+    lines = ["GET /orders/42 200", "GET  /a|b 200", "GET /orders 500", "WARN  disk full",
+      "\e[1mWARN\e[0m  \e[31mdisk\e[0m full", "WARNdisk", "WARN disk low"]
+    path = ::File.join(@tmpdir, "spaces.log")
+    ::File.write(path, lines.join("\n") + "\n")
+
+    {
+      ["WARN disk", false] => [3, 4, 6], ["WARN  disk", false] => [3, 4, 6], ["WARN  disk", true] => [3, 4, 6],
+      ["WARN ?disk", true] => [3, 4, 5, 6], ["^GET [^ ]+ 200$", true] => [0, 1], ["^GET [[:alpha:]/ ]+ 500$", true] => [2],
+      ["GET\\ /", true] => [0, 2]
+    }.each do |(query, regexp_mode), expected|
+      found = Onlylogs::Grep.grep(query, path, regexp_mode: regexp_mode).map { |line| line[:content] }
+      live = lines.select { |line| Onlylogs::Grep.match_line?(line, query, regexp_mode: regexp_mode) }
+
+      assert_equal lines.values_at(*expected), found, "#{query} with #{engine_name}"
+      assert_empty lines.values_at(*expected) - live, "#{query} in live mode"
+    end
+  end
+
   test "match_line? gives up on a catastrophic-backtracking pattern instead of hanging" do
     evil_pattern = "(a+)+$"
     non_matching_line = ("a" * 40) + "X"
