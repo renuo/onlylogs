@@ -183,30 +183,17 @@ module Onlylogs
       @batch_sender.start
 
       begin
-        last_line = nil
-        last_byte_offset = nil
         line_count = 0
-
-        show_expand_button = filter.present?
+        start_position = next_line_start(file_path, start_position)
+        end_position &&= next_line_start(file_path, end_position)
 
         Rails.logger.silence(Logger::ERROR) do
           each_matching_line(file_path, filter, regexp_mode, start_position, end_position,
             case_sensitive: case_sensitive) do |log_line, byte_offset|
-            # Buffer previous line and skip it to avoid cut-off lines at boundaries
-            if last_line
-              @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset,
-                show_expand_button: show_expand_button))
-              line_count += 1
-            end
-            last_line = log_line
-            last_byte_offset = byte_offset
+            @batch_sender.add_line(render_log_line(log_line, byte_offset: byte_offset,
+              show_expand_button: filter.present?))
+            line_count += 1
           end
-        end
-
-        # Send last line only if no end_position (avoid cut-off line at byte boundary)
-        if last_line && !end_position
-          @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset, show_expand_button: filter.present?))
-          line_count += 1
         end
 
         @batch_sender.stop
@@ -234,21 +221,11 @@ module Onlylogs
     # Yields [line, byte_offset] over the requested slice: through grep when there
     # is a filter, straight off disk when there is not. Either way the offsets are
     # the real ones, so "show around this line" can re-centre on them.
-    #
-    # A range that starts mid-line opens with a fragment of a line, which is
-    # dropped - but its bytes still count towards every offset after it.
     def each_matching_line(file_path, filter, regexp_mode, start_position, end_position, case_sensitive: true)
-      skip_first = start_position > 0
-
       if filter.present?
         @log_file.grep(filter, regexp_mode: regexp_mode, case_sensitive: case_sensitive,
           start_position: start_position, end_position: end_position, timeout: Onlylogs.search_timeout) do |result|
           break if reading_stopped?
-
-          if skip_first
-            skip_first = false
-            next
-          end
 
           yield result[:content], result[:byte_offset]
         end
@@ -258,15 +235,21 @@ module Onlylogs
         read_byte_range(file_path, start_position, end_position) do |log_line, raw_bytesize|
           break if reading_stopped?
 
-          if skip_first
-            skip_first = false
-            offset += raw_bytesize
-            next
-          end
-
           yield log_line, offset
           offset += raw_bytesize
         end
+      end
+    end
+
+    # A range is in bytes, so it can begin and end inside a line. Both ends move to where
+    # the next line starts, or stay if a line starts right there: every line is whole.
+    def next_line_start(file_path, position)
+      return position if position.zero?
+
+      ::File.open(file_path, "rb") do |file|
+        file.seek(position - 1)
+        file.gets
+        file.pos
       end
     end
 
