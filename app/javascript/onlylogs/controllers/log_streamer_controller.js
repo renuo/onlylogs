@@ -281,11 +281,15 @@ export default class LogStreamerController extends Controller {
     if (!btn) return;
 
     const byteOffset = parseInt(btn.getAttribute('data-byte-offset'));
-    if (!byteOffset) return;
+    if (Number.isNaN(byteOffset)) return;
+
+    // With autoscroll on, every batch of lines scrolls to the last one. A click has already
+    // switched it off on mousedown, the Enter key has not.
+    this.pauseForSelection();
 
     const contextBytes = 10000;
     const start = Math.max(0, byteOffset - contextBytes);
-    const end = Math.min(this.fileSizeValue, byteOffset + contextBytes);
+    const end = byteOffset + contextBytes; // the server stops at the end of the file, which may have grown
 
     // Context around a line can only be read unfiltered, so the query is dropped
     // here on purpose - and the mode switch is now visible on the toolbar.
@@ -518,6 +522,7 @@ export default class LogStreamerController extends Controller {
   #isIdleSearch() {
     if (this.isLiveMode()) return false;
     if (this.filterInputTarget.value.trim() !== "") return false;
+    if (this.#isContextWindow()) return false;
 
     // A bounded range - the slider, or the window "show around this line" opens -
     // is a read of a known slice, not an unbounded scan, so it still runs.
@@ -559,7 +564,12 @@ export default class LogStreamerController extends Controller {
     const startSliderValue = parseInt(this.startSliderTarget.value);
     const endSliderValue = parseInt(this.endSliderTarget.value);
 
-    if (!this.#isFullRange(startSliderValue, endSliderValue)) {
+    if (this.#isContextWindow()) {
+      // From the URL: the handles snap it to their step, and stop at the size the file had when the page was opened
+      const params = new URLSearchParams(window.location.search);
+      data.start_position = params.get('start_position');
+      data.end_position = params.get('end_position');
+    } else if (!this.#isFullRange(startSliderValue, endSliderValue)) {
       data.start_position = startSliderValue;
       data.end_position = endSliderValue;
     } else if (this.modeValue === 'static' && this.endPositionValue > 0) {
@@ -737,7 +747,9 @@ export default class LogStreamerController extends Controller {
       contentId: 'contentArea',
       rows: [],
       tag: 'pre',
-      rows_in_block: 50,
+      // The line in the middle is looked for among the rendered ones, so all those around it have to be: of short
+      // lines there are many more than four blocks
+      rows_in_block: this.#isContextWindow() ? 10_000 : 50,
       blocks_in_cluster: 4,
       show_no_data_row: false,
       no_data_text: 'No log lines available',
@@ -804,6 +816,13 @@ export default class LogStreamerController extends Controller {
       window.history.pushState(null, '', newUrl);
       this.historyUpdateTimeout = null;
     }, 1000);
+  }
+
+  // The window "show around this line" opens, which can be the whole of a small file. Its range is
+  // in the URL until "Reset to full file" takes it away: from there on it is a search like any other.
+  #isContextWindow() {
+    const params = new URLSearchParams(window.location.search);
+    return params.has('byte_offset') && params.has('end_position');
   }
 
   // A range input snaps its value to `step` from `min`, so the end thumb can never
