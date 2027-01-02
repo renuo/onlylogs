@@ -563,6 +563,22 @@ class Onlylogs::GrepTest < ActiveSupport::TestCase
     assert_search_processes_gone recorder
   end
 
+  test "a search without matches ends when it is stopped" do
+    recorder = pid_recorder
+    stopped = false
+    thread = Thread.new do
+      with_search_command(stalling_command(recorder)) do
+        Onlylogs::Grep.grep("never matches", @fixture_path, stopped: -> { stopped }) { |result| result }
+      end
+    end
+
+    assert_equal 3, recorded_pids(recorder, 3).length, "the search did not start as expected"
+    stopped = true
+    assert thread.join(5), "the stopped search went on"
+
+    assert_search_processes_gone recorder
+  end
+
   test "a search that completes normally yields every line and reaps its child" do
     Onlylogs.configuration.ripgrep_enabled = false
     recorder = pid_recorder

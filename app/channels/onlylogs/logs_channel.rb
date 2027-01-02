@@ -203,6 +203,8 @@ module Onlylogs
           end
         end
 
+        return if reading_stopped? # stop_watcher has told the viewer
+
         # Send last line only if no end_position (avoid cut-off line at byte boundary)
         if last_line && !end_position
           @batch_sender.add_line(render_log_line(last_line, byte_offset: last_byte_offset, show_expand_button: filter.present?))
@@ -242,7 +244,8 @@ module Onlylogs
 
       if filter.present?
         @log_file.grep(filter, regexp_mode: regexp_mode, case_sensitive: case_sensitive,
-          start_position: start_position, end_position: end_position, timeout: Onlylogs.search_timeout) do |result|
+          start_position: start_position, end_position: end_position, timeout: Onlylogs.search_timeout,
+          stopped: -> { reading_stopped? }) do |result|
           break if reading_stopped?
 
           if skip_first
