@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Lines around a match show up when they are not plain ASCII.** One accented letter in a range read without a query
+  made the transmission fail: the lines from there on never arrived, and the viewer stayed at "Loading...".
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,

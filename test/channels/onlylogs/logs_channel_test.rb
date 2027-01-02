@@ -174,6 +174,16 @@ module Onlylogs
       end
     end
 
+    test "a range without a filter can be sent when its lines are not plain ASCII" do
+      ::File.binwrite(@temp_file.path, "first\ncaffè\n\xE8 broken\nlast\n")
+      subscribe
+      perform :initialize_watcher, initialize_data(start_position: 3)
+
+      sent = transmissions.select { |t| t["action"] == "append_logs" }.flat_map { |t| t["lines"] }
+      assert_equal [[6, "caffè"], [13, "\uFFFD broken"], [22, "last"]], sent.map { |line| line.values_at("byte_offset", "content") }
+      assert_nothing_raised { ActiveSupport::JSON.encode(transmissions) }
+    end
+
     private
 
     test "a filtered search that outruns the configured timeout finishes saying so" do
