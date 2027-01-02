@@ -42,7 +42,7 @@ query="$1"
 file="$2"
 
 # Validate file
-[ -f "$file" ] || exit 1
+[ -f "$file" ] && [ -r "$file" ] || exit 1
 
 # Prepare query regex based on mode
 if [ "$regexp_mode" = true ]; then

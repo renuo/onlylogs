@@ -7,8 +7,8 @@ module Onlylogs
     # can keep a single rescue.
     class TimeoutError < ::Timeout::Error; end
 
-    # Raised for a pattern Ruby cannot compile, which only matters when +captures+
-    # asks Ruby to read its groups back.
+    # Raised for a pattern the engine cannot read, or, when +captures+ asks Ruby to
+    # read its groups back, one that Ruby cannot compile.
     class PatternError < ArgumentError; end
 
     # +timeout+ is in seconds and defaults to nil, which is no deadline at all:
@@ -52,7 +52,7 @@ module Onlylogs
       ActiveSupport::Notifications.instrument("search.onlylogs", file_path: file_path,
         query: pattern, regexp: regexp_mode, case_sensitive: case_sensitive, start_position: start_position,
         end_position: end_position, max_matches: max_matches) do |payload|
-        each_output_line(command_args, timeout: timeout) do |line|
+        each_output_line(command_args, timeout: timeout, regexp_mode: regexp_mode) do |line|
           line = line.scrub.chomp
           next if context.positive? && line == GROUP_SEPARATOR
 
@@ -135,7 +135,7 @@ module Onlylogs
     # Closing first waits for a child that, having matched nothing, never wrote
     # and so never received SIGPIPE. That is how a 25 second timeout once turned
     # into a 24 minute request.
-    def self.each_output_line(command_args, timeout: nil, &block)
+    def self.each_output_line(command_args, timeout: nil, regexp_mode: false, &block)
       reader, writer = IO.pipe
 
       begin
@@ -156,7 +156,12 @@ module Onlylogs
       end
 
       raise TimeoutError, "search exceeded #{timeout}s" if status&.exitstatus == TIMED_OUT_EXIT_STATUS
+      raise PatternError, "invalid regular expression" if regexp_mode && status&.exitstatus == ERROR_EXIT_STATUS
     end
+
+    # ripgrep and grep exit with this on any error. The scripts have already checked the
+    # file, so with a regular expression what is left is one they cannot read.
+    ERROR_EXIT_STATUS = 2
 
     # timeout(1) exits with this when it had to stop the command.
     TIMED_OUT_EXIT_STATUS = 124

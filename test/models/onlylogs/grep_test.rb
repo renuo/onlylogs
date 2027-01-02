@@ -121,6 +121,19 @@ class Onlylogs::GrepTest < ActiveSupport::TestCase
     assert_operator elapsed, :<, Onlylogs::Grep::MATCH_TIMEOUT + 3,
       "match_line? kept backtracking for #{elapsed.round(1)}s despite the deadline"
   end
+
+  test_both_engine_modes "it raises for a pattern the engine cannot read, instead of finding nothing" do |engine_name|
+    [{}, {start_position: 10, end_position: 500}].each do |range|
+      assert_raises(Onlylogs::Grep::PatternError, "Failed with #{engine_name}") do
+        Onlylogs::Grep.grep("(DEBUG", @fixture_path, regexp_mode: true, **range)
+      end
+    end
+  end
+
+  test_both_engine_modes "a plain query is never an invalid regular expression" do |engine_name|
+    assert_empty Onlylogs::Grep.grep("no such line\n(", @fixture_path), "Failed with #{engine_name}"
+  end
+
   test "match_line? returns false for a syntactically invalid pattern instead of raising" do
     refute Onlylogs::Grep.match_line?("any log line", "(", regexp_mode: true)
     refute Onlylogs::Grep.match_line?("any log line", "[unterminated", regexp_mode: true)

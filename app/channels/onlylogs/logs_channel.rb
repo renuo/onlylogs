@@ -41,6 +41,8 @@ module Onlylogs
         # Follow the tail of the file indefinitely
         start_log_watcher(file_path, filter, regexp_mode, case_sensitive: case_sensitive)
       end
+    rescue Onlylogs::Grep::PatternError
+      transmit({action: "finish", content: "This regular expression could not be read, so nothing was searched."})
     end
 
     def stop_watcher
@@ -99,6 +101,9 @@ module Onlylogs
 
     def start_log_watcher(file_path, filter = nil, regexp_mode = false, case_sensitive: true)
       return if @log_watcher_running
+
+      # Live mode matches in Ruby: what Ruby cannot read would never match
+      Onlylogs::Grep.compile(filter, case_sensitive: case_sensitive) if filter.present? && regexp_mode
 
       @log_watcher_running = true
       @filter = filter

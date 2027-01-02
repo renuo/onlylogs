@@ -56,6 +56,27 @@ module Onlylogs
       assert_equal "finish", transmissions.last["action"]
     end
 
+    test "an invalid regular expression says so, in a search and in live mode" do
+      subscribe
+
+      ["static", "live"].each do |mode|
+        connection.transmissions.clear
+        perform :initialize_watcher, initialize_data(filter: "line (1", regexp_mode: true, mode: mode)
+
+        assert_equal "finish", transmissions.last["action"], mode
+        assert_match(/regular expression could not be read/, transmissions.last["content"], mode)
+      end
+    end
+
+    test "live mode follows a plain query that is not a regular expression" do
+      subscribe
+      perform :initialize_watcher, initialize_data(filter: "line (1", mode: "live")
+
+      refute_includes transmissions.map { |sent| sent["action"] }, "finish"
+    ensure
+      subscription.unsubscribe_from_channel
+    end
+
     test "reads the whole file for valid positions" do
       subscribe
       perform :initialize_watcher, initialize_data(start_position: 0, end_position: @file_size)
