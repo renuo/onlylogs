@@ -531,6 +531,26 @@ class Onlylogs::GrepTest < ActiveSupport::TestCase
     assert_search_processes_gone recorder
   end
 
+  test_both_engine_modes "it yields a match while the rest of the range is still being read" do |engine_name|
+    # A range reaches the engine through head. This one hands over a match and then stalls.
+    ::File.write(::File.join(@tmpdir, "head"), "#!/bin/sh\necho MATCH\nexec sleep #{STALL_SECONDS}\n", perm: 0o755)
+    path = ENV["PATH"]
+    ENV["PATH"] = "#{@tmpdir}:#{path}"
+    found = nil
+
+    elapsed = measure do
+      Onlylogs::Grep.grep("MATCH", @fixture_path, end_position: 100) do |result|
+        found = result[:content]
+        break
+      end
+    end
+
+    assert_equal "MATCH", found, "Failed with #{engine_name}"
+    assert_operator elapsed, :<, 5, "the match came after #{elapsed.round(1)}s with #{engine_name}"
+  ensure
+    ENV["PATH"] = path
+  end
+
   test "an exception raised by the block kills the search" do
     Onlylogs.configuration.ripgrep_enabled = false
     recorder = pid_recorder

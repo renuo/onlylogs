@@ -68,8 +68,10 @@ query_regex="${query_regex//$placeholder/$actual_color_regex}"
 # charges those pages to the cgroup as active memory, which can trigger an OOM
 # kill. Plain read() pages are ordinary, readily-reclaimable page cache.
 # --byte-offset: include byte offset in output for the logs-around-line feature
+# --line-buffered: hand over a match as soon as it is found. In a pipe ripgrep keeps its output until a buffer is full
+# or the search ends, and a search that runs out of time loses it
 # --text: a NUL byte makes ripgrep take the file for binary and stop printing matches from there on
-rg_cmd="rg --color=never --no-filename --byte-offset --no-mmap --text"
+rg_cmd="rg --color=never --no-filename --byte-offset --no-mmap --line-buffered --text"
 [ -n "$max_matches" ] && rg_cmd="$rg_cmd --max-count=$max_matches"
 [ "$case_insensitive" = true ] && rg_cmd="$rg_cmd --ignore-case"
 # Context lines come out as "offset-line" instead of "offset:line", with "--" between groups
