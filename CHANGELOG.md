@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The "+" next to a match finds its line in six more cases:** when the line was written after the page was opened, when
+  it is the first of the file, when the file is under 10 KB, among very short lines, after the range slider was used,
+  and with the Enter key when the lines arrive in more than one batch.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
