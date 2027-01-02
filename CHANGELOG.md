@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Spaces in a query mean the same in a search and in live mode.** A space stands for any run of spaces. Live mode did
+  not find `WARN  disk` with two spaces, and a search rewrote the spaces inside brackets too: `GET [^ ]+ 200` skipped
+  the paths with a digit or an `m` with ripgrep, and found lines with another status with plain grep. An optional space,
+  as in `status: ?500`, is now optional in a search as well. `super_grep` and `super_ripgrep`, when called directly with
+  `--regexp`, take the pattern as it is.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,

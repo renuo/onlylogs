@@ -47,16 +47,17 @@ if [ "$regexp_mode" = true ]; then
 else
   # Escape special characters
   query_regex=$(printf "%s" "$query" | sed -E 's/([][{}()*+?.\\^$|])/\\\1/g')
+
+  # Replace spaces with placeholder to avoid sed escaping hell for color regex.
+  # In a regular expression Onlylogs::Grep has done it, because it knows which ones are inside brackets.
+  placeholder="__COLOR_REGEX__"
+  query_regex=$(printf "%s" "$query_regex" | sed -E "s/ +/([[:space:]]|$placeholder)+/g")
+
+  # Use bash variable substitution to insert the actual color regex
+  ESC=$(printf '\033')
+  actual_color_regex="${ESC}\\[[0-9;]*m"
+  query_regex="${query_regex//$placeholder/$actual_color_regex}"
 fi
-
-# Replace spaces with placeholder to avoid sed escaping hell for color regex
-placeholder="__COLOR_REGEX__"
-query_regex=$(printf "%s" "$query_regex" | sed -E "s/ +/([[:space:]]|$placeholder)+/g")
-
-# Use bash variable substitution to insert the actual color regex
-ESC=$(printf '\033')
-actual_color_regex="${ESC}\\[[0-9;]*m"
-query_regex="${query_regex//$placeholder/$actual_color_regex}"
 
 
 # Build grep command
