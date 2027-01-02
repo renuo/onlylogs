@@ -152,6 +152,46 @@ module Onlylogs
       assert result[:content].present?
     end
 
+    test "a search in a range returns its first and its last match" do
+      ::File.write(@temp_file.path, "error 1\nok 2\nerror 3\nok 4\nerror 5\n")
+      subscribe
+
+      perform :initialize_watcher, initialize_data(filter: "error", start_position: 8, end_position: 26)
+      assert_equal ["error 3"], sent_contents
+
+      connection.transmissions.clear
+      perform :initialize_watcher, initialize_data(filter: "error", start_position: 8, end_position: 34)
+      assert_equal ["error 3", "error 5"], sent_contents
+    end
+
+    test "a range without a filter keeps the lines that are whole, the last of the file too" do
+      ::File.write(@temp_file.path, "line 1\nline 2\nline 3\n")
+      subscribe
+
+      perform :initialize_watcher, initialize_data(start_position: 7, end_position: 21)
+      assert_equal ["line 2", "line 3"], sent_contents
+    end
+
+    test "a range that cuts a line leaves out its beginning and completes its end" do
+      ::File.write(@temp_file.path, "line 1\nline 2\nline 3\nline 4\n")
+      subscribe
+
+      [nil, "line"].each do |filter|
+        connection.transmissions.clear
+        perform :initialize_watcher, initialize_data(filter: filter, start_position: 3, end_position: 16)
+        assert_equal ["line 2", "line 3"], sent_contents, "with filter #{filter.inspect}"
+      end
+    end
+
+    test "a search in a range says when it reached the limit of results" do
+      Onlylogs.configuration.max_line_matches = 2
+      subscribe
+      perform :initialize_watcher, initialize_data(filter: "line", start_position: 7, end_position: @file_size)
+
+      assert_equal 2, sent_contents.size
+      assert_equal "Search finished. Search results limit reached.", transmissions.last["content"]
+    end
+
     test "byte offsets in an unfiltered range read point at the true line starts" do
       lines = Array.new(12) { |i| "alpha-#{i}-#{"x" * (10 + i)}" }
       content = lines.map { |line| "#{line}\n" }.join

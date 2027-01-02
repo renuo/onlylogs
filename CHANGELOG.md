@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A search in a byte range no longer loses its first and last match.** They were dropped in case the range had cut
+  them, so one match in a range was "Results: 0", and a range without a query lost whole lines too. A range now holds
+  every line that begins in it, up to the end of the last one.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
