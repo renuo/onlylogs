@@ -482,8 +482,16 @@ export default class LogStreamerController extends Controller {
    * Create ActionCable subscription
    */
   #createSubscription() {
-    this.subscription = this.consumer.subscriptions.create("Onlylogs::LogsChannel", {
+    // Each subscription has an identifier of its own, so lines still sent for the one before are dropped.
+    this.subscriptionCount = (this.subscriptionCount || 0) + 1;
+    const identifier = { channel: "Onlylogs::LogsChannel", subscription: this.subscriptionCount };
+    let searchFinished = false;
+
+    this.subscription = this.consumer.subscriptions.create(identifier, {
       connected: () => {
+        // Back from a lost connection: a finished search keeps its results, one that was cut off starts over.
+        if (searchFinished) return this.#setConnectionState('connected');
+        if (!this.isLiveMode()) this.clear();
         this.#handleConnected();
       },
 
@@ -502,6 +510,7 @@ export default class LogStreamerController extends Controller {
         } else if (data.action === 'message') {
           this.#handleMessage(data.content);
         } else if (data.action === 'finish') {
+          searchFinished = !this.isLiveMode();
           this.#handleFinish(data.content);
         } else if (data.action === 'error') {
           this.#handleError(data.content);
