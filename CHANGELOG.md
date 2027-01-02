@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A range is searched as it was selected.** The viewer sent the values of the two handles, which the browser rounds
+  to their step, and the size the file had when the page was opened, so the newest lines were missing. A range selected
+  up to the end of the file now has no end, also in the URL: after a reload, or from a shared link, it includes the
+  lines written since.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
