@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **An invalid regular expression says so.** The viewer answered "Results: 0 - Search finished.", as if nothing matched,
+  and live mode waited forever. In regexp mode `Onlylogs::Grep.grep` now raises `Onlylogs::Grep::PatternError` when the
+  engine cannot read the pattern.
+
 ## 0.15.0
 
 - **Security: a search filter that starts with `-` no longer reaches grep as options.** Without ripgrep,
